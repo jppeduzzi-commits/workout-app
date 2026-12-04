@@ -25,9 +25,9 @@ export const phaseLine = pp => {
   return parts.join(" · ");
 };
 
-export default function PhasesCard({ on, phases = [], onToggle, onSavePhases, exerciseCatalog, bodyweights }) {
+export default function PhasesCard({ on, phases = [], onToggle, onSavePhases, exerciseCatalog, bodyweights, startOverview = null }) {
   const [draft, setDraft] = useState(null); // { phase, weeks, pct }
-  const [overviewOf, setOverviewOf] = useState(null);
+  const [overviewOf, setOverviewOf] = useState(startOverview);
   const current = phaseProgress(phases);
   const sorted = [...phases].filter(p => p.phase !== "none").sort((a, b) => parseDate(b.start) - parseDate(a.start));
 
@@ -35,8 +35,10 @@ export default function PhasesCard({ on, phases = [], onToggle, onSavePhases, ex
     .map(e => ({ name: e.name, a: analyzeExercise(e, { bodyweights, phases }) })), [on, exerciseCatalog, bodyweights, phases]);
 
   // A phase's window ends at its length, or when the next phase started.
+  // A deload pauses a phase rather than ending it, so it doesn't count as "next".
   const withEnd = p => {
-    const next = [...phases].map(x => parseDate(x.start)).filter(t => t > parseDate(p.start)).sort((a, b) => a - b)[0];
+    const next = [...phases].filter(x => p.phase === "deload" || x.phase !== "deload")
+      .map(x => parseDate(x.start)).filter(t => t > parseDate(p.start)).sort((a, b) => a - b)[0];
     const len = phaseEnd(p);
     return { ...p, endT: Math.min(next ?? Infinity, len ?? Infinity) };
   };

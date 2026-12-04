@@ -1,12 +1,12 @@
 import { useState, useMemo } from "react";
 import { calc1RM, calcNextSession, effortToRIR, bwLabel, bwLevel, bwLevelIndex } from "../utils";
 import { PCTS, TRACK, fmtDate, parseDateStr, inp } from "../constants";
-import { analyzeExercise, bestScoreOf, bodyweightAt, loadText, parseDate, statusText, STATUS_COLORS, ZONE_LABELS, ROLLING_WINDOW, MIN_SESSIONS } from "../progress";
+import { analyzeExercise, bestScoreOf, bodyweightAt, loadText, parseDate, phaseEnd, phaseInfo, statusText, STATUS_COLORS, ZONE_LABELS, ROLLING_WINDOW, MIN_SESSIONS } from "../progress";
 import ProgressChart, { LEVEL_CHART_COLORS } from "./ProgressChart";
 import StatusDetails from "./StatusDetails";
 import { ratingLabel } from "../ratings";
 
-export default function AnalysisScreen({ ex, log, bodyweights, onBack }) {
+export default function AnalysisScreen({ ex, log, bodyweights, phases, onBack }) {
   const [tab, setTab] = useState("prs");
   const [calcWeight, setCalcWeight] = useState("");
   const [calcReps, setCalcReps] = useState("");
@@ -44,7 +44,21 @@ export default function AnalysisScreen({ ex, log, bodyweights, onBack }) {
   // best-set and working-weight cards below use the same scoring.
   // Memoized: tab switches and typing in the calculator re-render this
   // screen, and none of them change the history.
-  const prog = useMemo(() => analyzeExercise({ name: ex.name, trackingType: ex.trackingType, bodyweightMode: ex.bodyweightMode, log }, { bodyweights }), [ex.name, ex.trackingType, ex.bodyweightMode, log, bodyweights]);
+  const prog = useMemo(() => analyzeExercise({ name: ex.name, trackingType: ex.trackingType, bodyweightMode: ex.bodyweightMode, log }, { bodyweights, phases }), [ex.name, ex.trackingType, ex.bodyweightMode, log, bodyweights, phases]);
+  // Training phases shaded behind the chart (each ends at its length or the next phase).
+  const PHASE_TINT = { cut: "#fdf3e3", maintain: "#f1f3f5", gain: "#e8f6ec", deload: "#efebfb" };
+  const phaseBands = (() => {
+    const list = [...(phases || [])].filter(p => parseDate(p.start) !== null).sort((a, b) => parseDate(a.start) - parseDate(b.start));
+    // A deload pauses the phase around it, so other phases run past it; deload
+    // bands are drawn last, on top.
+    return list.map(p => {
+      if (p.phase === "none") return null;
+      const from = parseDate(p.start);
+      const next = list.filter(x => (p.phase === "deload" || x.phase !== "deload") && parseDate(x.start) > from).map(x => parseDate(x.start))[0];
+      const to = Math.min(next ?? Infinity, phaseEnd(p) ?? Infinity, Date.now());
+      return { from, to, label: phaseInfo(p.phase)?.label || p.phase, color: PHASE_TINT[p.phase] || "#f3f3f3", deload: p.phase === "deload" };
+    }).filter(Boolean).sort((a, b) => (a.deload ? 1 : 0) - (b.deload ? 1 : 0));
+  })();
   // Added-weight lifts with a body weight on file score body + added weight.
   const scoredSets = prog.combinedBodyweight
     ? prog.weightedSeries.map(p => ({ ...p.top, date: p.date }))
@@ -199,13 +213,16 @@ export default function AnalysisScreen({ ex, log, bodyweights, onBack }) {
                 <div style={{ fontSize:11, color:"#888", marginTop:-4, marginBottom:10 }}>
                   {weightedPoints.length > 0 ? "Your best set each session, turned into one comparable score." : "Your best reps each session."}
                   {prog.status && " Tap the badge for the numbers."}
+                  {prog.rate && <div style={{ marginTop:4, color:"#555", fontWeight:700 }}>
+                    Rate: {prog.rate.pctPerWeek >= 0 ? "+" : ""}{(prog.rate.pctPerWeek * 100).toFixed(1)}% per week {prog.rate.during ? `while ${phaseInfo(prog.rate.during)?.verb.toLowerCase()}` : "over the last 6 weeks"} <span style={{ fontWeight:500, color:"#999" }}>({prog.rate.n} sessions, {prog.rate.from}–{prog.rate.to})</span>
+                  </div>}
                 </div>
                 {showStatus && prog.status && <div style={{ marginBottom:12 }}><StatusDetails status={prog.status} /></div>}
 
                 {weightedPoints.length > 0 && (
                   <div style={{ marginBottom: bwPoints.length ? 16 : 0 }}>
                     {bwPoints.length > 0 && <div style={{ fontSize:12, fontWeight:800, color:"#0a0a0a", marginBottom:6 }}>Weighted</div>}
-                    <ProgressChart points={weightedPoints}
+                    <ProgressChart points={weightedPoints} bands={phaseBands}
                       rolling={prog.weightedSeries.map(p => ({ t: p.t, value: p.rolling }))}
                       legend={[
                         { label: "Best set each session", color: "#2a78d6" },
@@ -218,7 +235,7 @@ export default function AnalysisScreen({ ex, log, bodyweights, onBack }) {
                 {bwPoints.length > 0 && (
                   <div>
                     <div style={{ fontSize:12, fontWeight:800, color:"#0a0a0a", marginBottom:6 }}>{weightedPoints.length ? "Bodyweight · best reps" : "Best reps each session"}</div>
-                    <ProgressChart points={bwPoints}
+                    <ProgressChart points={bwPoints} bands={phaseBands}
                       legend={bwLevelsSeen.length > 1 || bwLevelsSeen[0] !== "unlabeled"
                         ? bwLevelsSeen.map(l => ({ label: bwLevel(l)?.name || "No level", color: LEVEL_CHART_COLORS[l] || LEVEL_CHART_COLORS.unlabeled }))
                         : []} />

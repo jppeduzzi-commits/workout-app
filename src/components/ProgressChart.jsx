@@ -4,12 +4,13 @@ import { useState } from "react";
 //   points:  [{ key, t, value, color?, hollow?, title, axis?, lines: [] }]
 //   rolling: [{ t, value }]  — optional trailing average, drawn as a line
 //   legend:  [{ label, color, hollow?, line? }]
+//   bands:   [{ from, to, label, color }] — training phases, shaded behind
 // One y-axis. Tap/hover a dot to see that session's top set below the plot
 // (kept out of the plot so it never overflows on a phone).
 const W = 320, H = 150, PAD = { l: 34, r: 10, t: 10, b: 22 };
 const INK = "#0a0a0a", MUTED = "#8a8a85", GRID = "#ededeb", SURFACE = "#ffffff";
 
-export default function ProgressChart({ points, rolling, legend, formatY = v => Math.round(v) }) {
+export default function ProgressChart({ points, rolling, legend, bands, formatY = v => Math.round(v) }) {
   const [sel, setSel] = useState(points.length - 1);
   if (!points.length) return null;
   const cur = points[Math.min(sel, points.length - 1)];
@@ -45,6 +46,16 @@ export default function ProgressChart({ points, rolling, legend, formatY = v => 
         </div>
       )}
       <svg viewBox={`0 0 ${W} ${H}`} style={{ width:"100%", height:"auto", display:"block", touchAction:"manipulation" }} role="img" aria-label="Progress by session">
+        {(bands || []).map((b, i) => {
+          const x0 = Math.max(PAD.l, x(Math.max(b.from, t0))), x1 = Math.min(W - PAD.r, x(Math.min(b.to, t1)));
+          if (!(x1 > x0) && !(t1 === t0)) return null;
+          return (
+            <g key={"band" + i}>
+              <rect x={x0} y={PAD.t} width={Math.max(2, x1 - x0)} height={H - PAD.t - PAD.b} fill={b.color} />
+              <text x={x0 + 3} y={PAD.t + 9} fontSize="8" fontWeight="700" fill="#8a8a85">{b.label}</text>
+            </g>
+          );
+        })}
         {ticks.map((v, i) => (
           <g key={i}>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} stroke={GRID} strokeWidth="1" />

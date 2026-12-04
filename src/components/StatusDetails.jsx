@@ -26,10 +26,13 @@ export default function StatusDetails({ status }) {
   const band = weighted ? `±${STATUS_BAND * 100}%` : `±${BW_STATUS_REPS} rep`;
   const verdict = {
     up: "above the band, so Stronger.",
-    hold: "inside the band, so Holding.",
+    hold: status.phaseNote === "maintaining" ? "within ±5% while maintaining, so Holding." : "inside the band, so Holding.",
     dip: "below the band for one session, so a Dip (not a trend yet).",
     down: "below the band, and the session before was too, so Down.",
-    explained: "below the band, but you rated it a rough one, so it doesn't count as a Dip or Down.",
+    explained: status.latestPoint?.phase === "deload" && !(status.latestPoint?.rating <= 2)
+      ? "a deload session, so it doesn't count as a Dip or Down."
+      : "below the band, but you rated it a rough one, so it doesn't count as a Dip or Down.",
+    expected: "a small drop, within what's expected while cutting (to −5%), so it isn't flagged.",
   }[status.dir];
   const row = (p, strong) => (
     <div key={p.date} style={{ marginTop:4 }}>

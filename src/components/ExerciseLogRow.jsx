@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { TRACK, inp, roundTo, titleCase, slugify, inferMuscleGroup } from "../constants";
-import { bestScoreOf, statusText, STATUS_COLORS, MIN_SESSIONS, isFullBodyName } from "../progress";
+import { bestScoreOf, statusText, STATUS_COLORS, MIN_SESSIONS, isFullBodyName, deloadTarget, phaseInfo, DELOAD_DEFAULT_PCT, DELOAD_RIR, DELOAD_RPE } from "../progress";
 import StatusDetails from "./StatusDetails";
 import { RATINGS, ratingLabel } from "../ratings";
 import { parseRepRange, calcSet2Suggestion, calcNextSession, estimateSet, effortToRIR, sumReps, bwLabel, bwOf, bwEasier, bwLevel } from "../utils";
@@ -24,7 +24,7 @@ function makeRows(ex, prevSets) {
   });
 }
 
-export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onChange, readOnly, sessions, onViewAnalysis, effortScale: defaultEffortScale, findExerciseCandidates, onSaveExercise, classifyNewExercise, exerciseNameOptions, isAdHoc, onRemove, subSuggestions, hideEstimates, savedBW, subSavedBW, elRef, onGripStart, isDragging, dayLabel, subStreak, onMakeSubPermanent, progress }) {
+export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onChange, readOnly, sessions, onViewAnalysis, effortScale: defaultEffortScale, findExerciseCandidates, onSaveExercise, classifyNewExercise, exerciseNameOptions, isAdHoc, onRemove, subSuggestions, hideEstimates, savedBW, subSavedBW, elRef, onGripStart, isDragging, dayLabel, subStreak, onMakeSubPermanent, progress, phase }) {
   const [open, setOpen] = useState(false);
   const [dupCheck, setDupCheck] = useState(null);
   const [classifyingSub, setClassifyingSub] = useState(false);
@@ -158,7 +158,14 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   // Hidden while editing a past session: "last time" would be that same session.
   const nextTarget = toppedRange ? calcNextSession(sets, ex) : null;
   const showEstimates = !readOnly && !hideEstimates && track.key === "reps" && !prevIsSub;
-  const todayTarget = showEstimates ? calcNextSession(prevSets, ex) : null;
+  // Deload week: this exercise's deload numbers replace the usual target.
+  const isDeload = phase?.phase === "deload";
+  const deload = isDeload && !ex.isSuperset && !readOnly ? deloadTarget(progress, phase.pct || DELOAD_DEFAULT_PCT) : null;
+  const todayTarget = showEstimates && !isDeload ? calcNextSession(prevSets, ex) : null;
+  // %/week over the running phase (or the last 6 weeks).
+  const rateText = progress?.rate
+    ? `${progress.rate.pctPerWeek >= 0 ? "+" : ""}${(progress.rate.pctPerWeek * 100).toFixed(1)}%/wk${progress.rate.during ? ` while ${phaseInfo(progress.rate.during)?.verb.toLowerCase()}` : " lately"}`
+    : null;
   const repsText = t => t.reps ? ` × ~${t.reps} reps` : "";
 
   const enrichedSets = sets.map((s, i) => {
@@ -326,13 +333,24 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
                 {cardStatus && <Tag color={STATUS_COLORS[cardStatus.dir].color} bg={STATUS_COLORS[cardStatus.dir].bg}>{statusText(cardStatus)}</Tag>}
                 <span style={{ fontSize:11, color:"#999", lineHeight:1.4 }}>
                   {cardStatus
-                    ? <>Best set each session, as one comparable score · <span style={{ color:"#2563eb", fontWeight:700 }}>{showStatus ? "hide numbers" : "show numbers"}</span></>
+                    ? <>Best set each session, as one comparable score{rateText ? ` · ${rateText}` : ""} · <span style={{ color:"#2563eb", fontWeight:700 }}>{showStatus ? "hide numbers" : "show numbers"}</span></>
                     : progress.addedLoad && !progress.combinedBodyweight && progress.sessions[progress.sessions.length - 1]?.top
                       ? "Progress: weighted sets here count only the added weight. Add your body weight in Settings to get a status."
                       : `Progress: best set each session, as one comparable score. Status after ${MIN_SESSIONS + 1} sessions.`}
                 </span>
               </button>
               {cardStatus && showStatus && <div style={{ marginTop:8 }}><StatusDetails status={cardStatus} /></div>}
+            </div>
+          )}
+
+          {deload && (
+            <div style={{ background:"#f5f3ff", border:"1px solid #ddd6fe", borderRadius:8, padding:"8px 12px", margin:"10px 0" }}>
+              <div style={{ fontSize:13, fontWeight:800, color:"#5b21b6" }}>
+                Deload {phase.pct || DELOAD_DEFAULT_PCT}%: {deload.bodyweight ? `bodyweight × ${deload.reps}` : `${deload.added ? "BW + " : ""}${deload.weight}lbs × ${deload.reps}`}
+              </div>
+              <div style={{ fontSize:11, color:"#7c3aed", marginTop:2 }}>
+                Aim for {(ex.effortScale || "rir") === "rpe" ? `RPE ${DELOAD_RPE}` : `RIR ${DELOAD_RIR}`} — easy, crisp reps. From your last normal session ({deload.from}){deload.bodyweight && !deload.added ? ", same level, about a third fewer reps" : ""}.
+              </div>
             </div>
           )}
 

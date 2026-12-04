@@ -2,13 +2,14 @@ import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { TODAY, TODAYFMT, fmtDate, parseDateStr, AUTO_LOG_HOURS, copy, inferMuscleGroup } from "../constants";
 import { sumReps, bwSavedNames } from "../utils";
 import { analyzeExercise } from "../progress";
+import { phaseProgress, phaseLine } from "./PhasesCard";
 import { RATINGS, ratingFields } from "../ratings";
 import { fbLoadSessions, fbSaveSessions, fbLoadDraft, fbSaveDraft, fbClearDraft, fbAppendExerciseLog, fbRecordSubUsage } from "../db";
 import ExerciseLogRow from "./ExerciseLogRow";
 import AnalysisScreen from "./AnalysisScreen";
 import AddModal from "./AddModal";
 
-export default function WorkoutScreen({ userName, splitId, program, days, onBack, initDay, effortScale, autoLog, exerciseCatalog, splits, findExerciseCandidates, onSaveExercise, onCorrectExerciseLog, onRefreshCatalog, onAddExerciseToDay, onReorderDay, onReplaceExercise, bodyweights, classifyNewExercise, exerciseNameOptions }) {
+export default function WorkoutScreen({ userName, splitId, program, days, onBack, initDay, effortScale, autoLog, exerciseCatalog, splits, findExerciseCandidates, onSaveExercise, onCorrectExerciseLog, onRefreshCatalog, onAddExerciseToDay, onReorderDay, onReplaceExercise, bodyweights, phases, classifyNewExercise, exerciseNameOptions }) {
   const [activeDay, setActiveDay] = useState(initDay);
   const [sessions, setSessions] = useState([]);
   const [current, setCurrent] = useState({});
@@ -230,9 +231,11 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     Object.values(program || {}).forEach(day => (day?.exercises || []).forEach(x => {
       if (x.exerciseId && x.bodyweightMode && !modeById[x.exerciseId]) modeById[x.exerciseId] = x.bodyweightMode;
     }));
-    (exerciseCatalog || []).forEach(e => { if (e.log?.length) m[e.id] = analyzeExercise({ ...e, bodyweightMode: modeById[e.id] }, { bodyweights }); });
+    (exerciseCatalog || []).forEach(e => { if (e.log?.length) m[e.id] = analyzeExercise({ ...e, bodyweightMode: modeById[e.id] }, { bodyweights, phases }); });
     return m;
-  }, [exerciseCatalog, bodyweights, program]);
+  }, [exerciseCatalog, bodyweights, program, phases]);
+  // The running training phase (Settings → Training phases), if any.
+  const currentPhase = useMemo(() => phaseProgress(phases || []), [phases]);
 
   // Global, cross-split history lookup by exerciseId — not scoped to this split/day.
   const getPrev = (exerciseId) => {
@@ -408,7 +411,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     setTimeout(() => setSaved(false), 2500);
   };
 
-  if (analysisEx) return <AnalysisScreen ex={analysisEx} log={catalogById[analysisEx.exerciseId]?.log || []} bodyweights={bodyweights} onBack={() => setAnalysisEx(null)} />;
+  if (analysisEx) return <AnalysisScreen ex={analysisEx} log={catalogById[analysisEx.exerciseId]?.log || []} bodyweights={bodyweights} phases={phases} onBack={() => setAnalysisEx(null)} />;
 
   return (
     <div style={{ fontFamily:"Barlow,sans-serif", display:"flex", flexDirection:"column", height:"100dvh" }}>
@@ -466,6 +469,13 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
           )}
         </div>
 
+        {!loading && currentPhase && (
+          <div style={{ background:currentPhase.phase === "deload" ? "#f5f3ff" : "#fff", border:`1px solid ${currentPhase.phase === "deload" ? "#ddd6fe" : "#e8e8e8"}`, borderRadius:10, padding:"8px 12px", marginBottom:10 }}>
+            <div style={{ fontSize:12, fontWeight:800, color:currentPhase.phase === "deload" ? "#5b21b6" : "#0a0a0a" }}>{phaseLine(currentPhase)}</div>
+            {currentPhase.phase === "deload" && <div style={{ fontSize:10, color:"#7c3aed", marginTop:2 }}>Each exercise shows its deload weight and effort target.</div>}
+          </div>
+        )}
+
         {loading ? (
           <div style={{ textAlign:"center", color:"#bbb", padding:40, fontSize:13 }}>Loading...</div>
         ) : <>{displayExercises.map(ex => (
@@ -483,6 +493,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
             savedBW={getSavedBW(ex.exerciseId)}
             subSavedBW={getSavedBW(current[ex.id]?.subExerciseId)}
             progress={progressById[ex.exerciseId] || null}
+            phase={currentPhase}
             onChange={val => handleChange(ex.id, val)}
             sessions={sessions}
             hideEstimates={editingSession}
