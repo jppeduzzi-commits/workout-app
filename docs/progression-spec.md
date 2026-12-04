@@ -62,11 +62,15 @@ reps, often to failure), calisthenics and circuits, so nothing assumes one style
 - Based on the **last completed (logged) session only** — no live updating
   while today's sets are being entered.
 - Weighted: latest session's score vs the **median of the previous 3
-  sessions**. ↑ Stronger if > +2.5%, ↓ Down if < −2.5%, → Holding otherwise.
+  sessions**. ↑ Stronger if > +2.5% (immediate), → Holding within ±2.5%.
+- **Down needs confirmation:** a first session below −2.5% shows a muted
+  "↘ Dip". It becomes **↓ Down** only when the session before it was also
+  below the band against *its* previous 3. One off day never reads as a decline.
 - Shown only when there are at least **3 previous sessions** (so the median
   is always of 3) — never alarms on thin history.
-- Bodyweight-only exercises: same rule on best reps **at the latest session's
-  level**, with a band of ±1 rep (`BW_STATUS_REPS`) since there's no load.
+- Bodyweight-only exercises: same rule (including dip → confirmed down) on
+  best reps **at the latest session's level**, with a band of ±1 rep
+  (`BW_STATUS_REPS`) since there's no load.
 - If the latest session had weighted sets, the card uses the weighted series;
   otherwise the bodyweight one.
 

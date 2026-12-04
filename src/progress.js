@@ -180,16 +180,37 @@ function addRolling(series) {
   });
 }
 
+// Change of session i vs the median of the STATUS_LOOKBACK sessions before it
+// (needs all of them), in the series' own units. null if not enough history.
+const changeAt = (values, i, ratio) => {
+  if (i < STATUS_LOOKBACK) return null;
+  const base = median(values.slice(i - STATUS_LOOKBACK, i));
+  if (ratio && !(base > 0)) return null;
+  return { base, change: ratio ? values[i] / base - 1 : values[i] - base };
+};
+
+// Up is immediate. A first session below the band is only a "dip"; "down"
+// needs the session before it to have been below the band as well, so one
+// off day never reads as a decline.
+const directionOf = (values, band, ratio) => {
+  const last = values.length - 1;
+  const now = changeAt(values, last, ratio);
+  if (!now) return null;
+  let dir = now.change > band ? "up" : now.change < -band ? "dip" : "hold";
+  if (dir === "dip") {
+    const before = changeAt(values, last - 1, ratio);
+    if (before && before.change < -band) dir = "down";
+  }
+  return { dir, ...now };
+};
+
 // Latest completed session vs the median of the previous STATUS_LOOKBACK.
 export function weightedStatus(series) {
   if (series.length < MIN_SESSIONS + 1) return null;
+  const r = directionOf(series.map(p => p.score), STATUS_BAND, true);
+  if (!r) return null;
   const latest = series[series.length - 1];
-  const prev = series.slice(-(STATUS_LOOKBACK + 1), -1).map(p => p.score);
-  const base = median(prev);
-  if (!(base > 0)) return null;
-  const pct = latest.score / base - 1;
-  const dir = pct > STATUS_BAND ? "up" : pct < -STATUS_BAND ? "down" : "hold";
-  return { kind: "weighted", dir, pct, latest: latest.score, base, date: latest.date };
+  return { kind: "weighted", dir: r.dir, pct: r.change, latest: latest.score, base: r.base, date: latest.date };
 }
 
 // Bodyweight: best reps at the latest session's level vs the median of the
@@ -198,12 +219,13 @@ export function bodyweightStatus(series) {
   const latest = series[series.length - 1];
   if (!latest) return null;
   const level = latest.top.level;
-  const prev = series.slice(0, -1).filter(s => s.levels[level]).slice(-STATUS_LOOKBACK).map(s => s.levels[level].reps);
-  if (prev.length < MIN_SESSIONS) return null;
-  const base = median(prev);
-  const diff = latest.levels[level].reps - base;
-  const dir = diff >= BW_STATUS_REPS ? "up" : diff <= -BW_STATUS_REPS ? "down" : "hold";
-  return { kind: "bodyweight", dir, diff, level, latest: latest.levels[level].reps, base, date: latest.date };
+  const reps = series.filter(s => s.levels[level]).map(s => s.levels[level].reps);
+  if (reps.length < MIN_SESSIONS + 1) return null;
+  // directionOf tests strictly beyond the band; reps are whole, so a hair
+  // under BW_STATUS_REPS makes "±1 rep" count.
+  const r = directionOf(reps, BW_STATUS_REPS - 1e-9, false);
+  if (!r) return null;
+  return { kind: "bodyweight", dir: r.dir, diff: r.change, level, latest: reps[reps.length - 1], base: r.base, date: latest.date };
 }
 
 // Today's (unsaved) best weighted score, with unrated sets filled from the
@@ -220,8 +242,8 @@ export function bestScoreOf(sets, { trackingType, fillRIR }) {
 // Short text for a status, shared by the card and Performance Analysis.
 export const statusText = s => {
   if (!s) return null;
-  const word = { up: "Stronger", hold: "Holding", down: "Down" }[s.dir];
-  const arrow = { up: "↑", hold: "→", down: "↓" }[s.dir];
+  const word = { up: "Stronger", hold: "Holding", dip: "Dip", down: "Down" }[s.dir];
+  const arrow = { up: "↑", hold: "→", dip: "↘", down: "↓" }[s.dir];
   if (s.kind === "weighted") {
     const p = Math.round(s.pct * 1000) / 10;
     return `${arrow} ${word}${s.dir === "hold" ? "" : ` ${p > 0 ? "+" : ""}${p}%`}`;
@@ -232,5 +254,6 @@ export const statusText = s => {
 export const STATUS_COLORS = {
   up:   { color: "#15803d", bg: "#dcfce7" },
   hold: { color: "#555555", bg: "#f1f1ef" },
+  dip:  { color: "#6b6b66", bg: "#f1f1ef" },   // muted: one low session, not a trend
   down: { color: "#b91c1c", bg: "#fee2e2" },
 };

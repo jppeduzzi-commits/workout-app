@@ -49,7 +49,7 @@ const pct = p => `${p >= 0 ? "+" : ""}${(p * 100).toFixed(1)}%`;
 const setStr = x => `${x.weight}×${x.reps} @${x.rir}${x.estimated ? "(est)" : ""}`;
 const statusStr = s => {
   if (!s) return "no status (needs ≥" + (P.MIN_SESSIONS + 1) + " sessions)";
-  const arrow = { up: "↑ Stronger", hold: "→ Holding", down: "↓ Down" }[s.dir];
+  const arrow = { up: "↑ Stronger", hold: "→ Holding", dip: "↘ Dip (one session, unconfirmed)", down: "↓ Down (confirmed: 2 sessions)" }[s.dir];
   return s.kind === "weighted"
     ? `${arrow} ${pct(s.pct)}  (latest ${f1(s.latest)} vs median of previous ${P.STATUS_LOOKBACK}: ${f1(s.base)})`
     : `${arrow} ${s.diff >= 0 ? "+" : ""}${s.diff} reps at level "${s.level}"  (latest ${s.latest} vs median ${s.base})`;
