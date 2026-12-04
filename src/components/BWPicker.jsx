@@ -19,7 +19,12 @@ export default function BWPicker({ bw, level, variation, weight, onToggleBW, onW
     if (v === "__name__") return setNaming(true);
     if (v === "__clear__") return onPick(level, null);
     const [lvl, ...rest] = v.split("|");
-    onPick(lvl || null, rest.join("|") || null);
+    const name = rest.join("|") || null;
+    onPick(lvl || null, name);
+    // Two steps: a bare level is chosen first, then you're asked what to
+    // call it (optional — leave it blank to keep just the level). A saved
+    // name already carries its level, so it needs no second step.
+    if (lvl && !name) setNaming(true);
   };
 
   return (
@@ -28,10 +33,10 @@ export default function BWPicker({ bw, level, variation, weight, onToggleBW, onW
       {!bw ? (
         <input disabled={readOnly} value={weight || ""} onChange={e => onWeight(e.target.value)} placeholder="lbs" style={{ ...small, background:bg, border }} />
       ) : naming ? (
-        <input autoFocus maxLength={18} defaultValue={variation || ""} placeholder={`Name ${lv ? lv.name : "it"}…`}
-          onBlur={e => { onPick(level || "standard", e.target.value.trim() || null); setNaming(false); }}
+        <input autoFocus maxLength={18} defaultValue={variation || ""} placeholder={`${lv ? lv.short : ""} · name (optional)`}
+          onBlur={e => { onPick(level, e.target.value.trim() || null); setNaming(false); }}
           onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }}
-          style={{ ...small, background:bg, border }} />
+          style={{ ...small, fontWeight:700, background: lv ? lv.bg : bg, color: lv ? lv.color : undefined, border:`1.5px solid ${lv ? lv.color : "#e8e8e8"}` }} />
       ) : (
         <select disabled={readOnly} value={level ? `${level}|${variation || ""}` : ""} onChange={e => onSelect(e.target.value)}
           style={{ ...small, padding:"5px 3px", fontSize:11, fontWeight:700, cursor:"pointer", appearance:"none", WebkitAppearance:"none", textOverflow:"ellipsis",
@@ -43,7 +48,7 @@ export default function BWPicker({ bw, level, variation, weight, onToggleBW, onW
               {options.map(o => <option key={o.name} value={`${o.level || "standard"}|${o.name}`}>{o.name} ({bwLevel(o.level || "standard").name})</option>)}
             </optgroup>
           )}
-          <option value="__name__">✎ {variation ? "Rename" : "Name"} this…</option>
+          {level && <option value="__name__">✎ {variation ? "Rename" : "Name"} this…</option>}
           {variation && <option value="__clear__">✕ Remove name</option>}
         </select>
       )}
