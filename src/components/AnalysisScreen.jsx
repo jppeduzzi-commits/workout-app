@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { calc1RM, calcNextSession, effortToRIR, bwLabel, bwLevel, bwLevelIndex } from "../utils";
 import { PCTS, TRACK, fmtDate, parseDateStr, inp } from "../constants";
-import { analyzeExercise, statusText, STATUS_COLORS, ZONE_LABELS, ROLLING_WINDOW, MIN_SESSIONS } from "../progress";
+import { analyzeExercise, scoreSet, statusText, STATUS_COLORS, ZONE_LABELS, ROLLING_WINDOW, MIN_SESSIONS } from "../progress";
 import ProgressChart, { LEVEL_CHART_COLORS } from "./ProgressChart";
 
 export default function AnalysisScreen({ ex, log, onBack }) {
@@ -36,19 +36,29 @@ export default function AnalysisScreen({ ex, log, onBack }) {
     });
   });
 
-  let bestSet = null, best1RM = 0;
-  if (pairWithReps) {
+  // Session-by-session progress (docs/progression-spec.md): RIR-adjusted
+  // Epley best set per session, and bodyweight best reps per level. The
+  // best-set and working-weight cards below use the same scoring.
+  const prog = analyzeExercise({ name: ex.name, trackingType: ex.trackingType, log });
+  const scoredSets = prog.sessions.flatMap(sess => sess.sets.filter(x => x.kind === "weighted").map(x => ({ ...x, date: sess.date })));
+  const bestOf = list => list.reduce((b, x) => (!b || x.score > b.score ? x : b), null);
+
+  let bestSet = null, best1RM = 0, maxSet = null;
+  if (isReps) {
+    // All-time best by the progress score; named by its zone, never "1RM"
+    // above 8 reps-plus-RIR.
+    bestSet = bestOf(scoredSets);
+    // Percent targets only make sense off a true estimated max: the best set
+    // in the Est. 1RM zone. Added-load sets ignore the body, so none there.
+    maxSet = prog.addedLoad ? null : bestOf(scoredSets.filter(x => x.zone === "est1rm"));
+    best1RM = maxSet ? Math.round(maxSet.score) : 0;
+  } else if (pairWithReps) {
     // Rank by the paired metric itself (e.g. broad jump distance), not weight —
     // most exercises tracked this way are bodyweight, so weight isn't a useful signal.
     numericSets.forEach(s => {
       const val = parseFloat(s.value) || 0;
       const bestVal = bestSet ? (parseFloat(bestSet.value) || 0) : -Infinity;
       if (val > bestVal || (val === bestVal && s.reps > (bestSet?.reps || 0))) bestSet = s;
-    });
-  } else if (isReps) {
-    numericSets.forEach(s => {
-      const orm = calc1RM(s.weight, s.reps, s.effRir != null ? s.effRir : 1);
-      if (orm && orm > best1RM) { best1RM = orm; bestSet = s; }
     });
   } else {
     // No 1RM math for non-reps tracking — just surface the highest-effort set for display.
@@ -73,9 +83,6 @@ export default function AnalysisScreen({ ex, log, onBack }) {
     bwProgress.push(...Object.values(byVar).sort((a, b) => bwLevelIndex(a.level) - bwLevelIndex(b.level) || a.name.localeCompare(b.name)));
   }
 
-  // Session-by-session progress (docs/progression-spec.md): RIR-adjusted
-  // Epley best set per session, and bodyweight best reps per level.
-  const prog = analyzeExercise({ name: ex.name, trackingType: ex.trackingType, log });
   const hasProg = prog.weightedSeries.length > 0 || prog.bodyweightSeries.length > 0;
   const lbs = n => (Math.round(n * 10) / 10).toString();
   const weightedPoints = prog.weightedSeries.map(p => ({
@@ -236,11 +243,20 @@ export default function AnalysisScreen({ ex, log, onBack }) {
               ) : (
                 <div style={{ fontSize:26, fontWeight:900, color:"#0a0a0a", marginBottom:4 }}>{bestSet.weight}lbs × {bestSet.reps} reps</div>
               )}
-              <div style={{ fontSize:11, color:"#bbb" }}>{!pairWithReps && bestSet.rir != null ? `RIR ${bestSet.rir} · ` : !pairWithReps && bestSet.rpe != null ? `RPE ${bestSet.rpe} · ` : ""}{fmtDate(bestSet.date) || bestSet.date}</div>
+              {isReps
+                ? <div style={{ fontSize:11, color:"#bbb" }}>RIR {bestSet.rir}{bestSet.estimated ? " (est.)" : ""} · {ZONE_LABELS[bestSet.zone]} {Math.round(bestSet.score)}{prog.addedLoad ? " (added weight only)" : ""} · {fmtDate(bestSet.date) || bestSet.date}</div>
+                : <div style={{ fontSize:11, color:"#bbb" }}>{!pairWithReps && bestSet.rir != null ? `RIR ${bestSet.rir} · ` : !pairWithReps && bestSet.rpe != null ? `RPE ${bestSet.rpe} · ` : ""}{fmtDate(bestSet.date) || bestSet.date}</div>}
             </div>
             )}
 
-            {showPercentages && best1RM && (
+            {showPercentages && !best1RM && bestSet && !prog.addedLoad && (
+              <div style={{ background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:14, padding:16, marginBottom:14 }}>
+                <div style={{ fontSize:10, color:"#bbb", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:6 }}>Working weight targets</div>
+                <div style={{ fontSize:12, color:"#888", lineHeight:1.5 }}>Needs a set of 8 or fewer reps-plus-RIR to estimate a max. Your sets here are all higher-rep, so they're tracked as Performance instead.</div>
+              </div>
+            )}
+
+            {showPercentages && best1RM > 0 && (
               <div style={{ background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:14, padding:16, marginBottom:14 }}>
                 <div style={{ fontSize:10, color:"#bbb", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:10 }}>Working weight targets</div>
                 <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:8 }}>
@@ -248,6 +264,11 @@ export default function AnalysisScreen({ ex, log, onBack }) {
                     <span style={{ fontSize:13, color:"#aaa", fontWeight:700 }}>Est. 1RM · 100%</span>
                     <span style={{ fontSize:22, fontWeight:900, color:"#fff" }}>{best1RM}lbs</span>
                   </div>
+                  {maxSet && (
+                    <div style={{ gridColumn:"1/-1", fontSize:10, color:"#999", marginTop:-2 }}>
+                      From your best set of 8 or fewer reps-plus-RIR: {maxSet.weight}lbs × {maxSet.reps} @ RIR {maxSet.rir}{maxSet.estimated ? " (est.)" : ""}, {fmtDate(maxSet.date) || maxSet.date}
+                    </div>
+                  )}
                   {PCTS.map(pct => (
                     <div key={pct} style={{ background:"#f5f5f5", borderRadius:10, padding:"10px 12px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
                       <span style={{ fontSize:13, color:"#888", fontWeight:700 }}>{pct}%</span>
@@ -286,12 +307,14 @@ export default function AnalysisScreen({ ex, log, onBack }) {
               <div style={{ fontSize:10, color:"#bbb", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:12 }}>Recent sessions</div>
               {recent.map((s, i) => {
                 if (!s?.sets) return null;
+                // Reps exercises: top set by the same Epley score as the chart.
+                const scored = isReps ? bestOf((s.sets || []).map(st => ({ ...scoreSet(st, { trackingType: ex.trackingType, fillRIR: prog.fillRIR }), st })).filter(x => x.kind === "weighted")) : null;
                 const top = pairWithReps
                   ? s.sets.filter(st => st.perf && st.reps).sort((a,b) => (parseFloat(b.perf)||0) - (parseFloat(a.perf)||0))[0]
-                  : (s.sets.filter(st => st.weight && st.perf && !st.bw).sort((a,b) => parseFloat(b.weight)*parseFloat(b.perf) - parseFloat(a.weight)*parseFloat(a.perf))[0]
+                  : (scored?.st
+                    || (!isReps && s.sets.filter(st => st.weight && st.perf && !st.bw).sort((a,b) => parseFloat(b.weight)*parseFloat(b.perf) - parseFloat(a.weight)*parseFloat(a.perf))[0])
                     || s.sets.filter(st => st.bw && st.perf).sort((a,b) => (parseFloat(b.perf)||0) - (parseFloat(a.perf)||0))[0]);
                 if (!top) return null;
-                const orm = isReps && isCompound ? calc1RM(top.weight, top.perf, effortToRIR(top) != null ? effortToRIR(top) : 1) : null;
                 return (
                   <div key={i} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"10px 0", borderBottom:i < recent.length-1 ? "1px solid #f0f0f0" : "none" }}>
                     <div>
@@ -302,7 +325,7 @@ export default function AnalysisScreen({ ex, log, onBack }) {
                       )}
                       <div style={{ fontSize:11, color:"#bbb" }}>{!pairWithReps && top.rir != null ? `RIR ${top.rir} · ` : !pairWithReps && top.rpe != null ? `RPE ${top.rpe} · ` : ""}{fmtDate(s.date) || s.date}</div>
                     </div>
-                    {orm && <span style={{ fontSize:12, color:"#888", fontWeight:700 }}>~{orm} 1RM</span>}
+                    {scored && <span style={{ fontSize:11, color:"#888", fontWeight:700, textAlign:"right" }}>{ZONE_LABELS[scored.zone]}<br/>{Math.round(scored.score)}</span>}
                   </div>
                 );
               })}
