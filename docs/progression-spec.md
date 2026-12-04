@@ -129,6 +129,11 @@ explanation (tap the badge). Display only — notes aren't interpreted.
 - **"Why was this session off?" tag** (sleep, stress, fatigue, pain/form
   change, …) — the later check-in; it should read from and write to the same
   session note so existing notes count.
+- **Different machine / equipment for a session (user decision 2026-12-03):**
+  sometimes the exact machine isn't available. Past data stays as logged
+  (e.g. Seated Machine Press on Hammer Strength incline from 11/16). Needs a
+  feature so a session can be marked as different equipment and not read
+  as stronger/weaker — likely one of the session tags below.
 - **Same exercise on two days / two machines:** Seated Machine Press mixes
   Upper B sessions (as a substitute, ~160 lb) with Upper A (~135 lb) and,
   from 11/16, a different machine (Hammer Strength incline, per the note).
