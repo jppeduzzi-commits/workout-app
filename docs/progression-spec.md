@@ -179,6 +179,10 @@ Bodyweight: best reps per session, colored by level, plus best reps per level.
    the program editor (slot `alsoWorks`; null = auto). A lift's position
    counts every earlier exercise that worked its main muscle as main OR
    also-works: "3rd exercise working triceps" after a press and dips.
+3b. **Single leg / single arm (decision 2026-12-04):** no switch — a one-sided
+   version is simply its own exercise, named that way ("Single Leg
+   Extensions", "Single Arm Preacher Curl"), so it gets its own history. A
+   built-in switch was tried and removed; it may come back later.
 3. Zones: tag each session's top set strength (1–5) / hypertrophy (6–15) /
    endurance (16+) and show the rate per zone.
 4. Later: readiness taps (sleep, soreness, stress 1–5) and a "what's going on?"
