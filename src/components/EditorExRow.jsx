@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { TRACK, EX_TYPES, MUSCLE_GROUPS, inferMuscleGroup, resolveMuscleGroup, inferAlsoWorks, inp, titleCase, slugify } from "../constants";
+import { TRACK, EX_TYPES, MUSCLE_GROUPS, inferMuscleGroup, resolveMuscleGroup, inferAlsoWorks, unilateralSide, inp, titleCase, slugify } from "../constants";
 import DuplicateExerciseModal from "./DuplicateExerciseModal";
 import ExerciseAutocomplete from "./ExerciseAutocomplete";
 
@@ -126,6 +126,12 @@ export default function EditorExRow({ ex, onUpdate, onDelete, onGripStart, elRef
               </select>
               <div style={{ fontSize:10, color:"#bbb", marginTop:4, lineHeight:1.4 }}>Whole body counts your body weight (Settings) + added weight. Part of body compares reps at the same level and added weight.</div>
             </div>
+            {!ex.isSuperset && (
+              <label style={{ display:"flex", alignItems:"center", gap:8, gridColumn:"1/-1", cursor:"pointer" }}>
+                <input type="checkbox" checked={!!ex.unilateral} onChange={e=>onUpdate({...ex, unilateral:e.target.checked})} style={{ width:15, height:15 }} />
+                <span style={{ fontSize:12, color:"#888", fontWeight:600 }}>Single {unilateralSide(resolveMuscleGroup(ex.name, ex.muscleGroup)).toLowerCase()} — logs to its own history</span>
+              </label>
+            )}
             <label style={{ display:"flex", alignItems:"center", gap:8, gridColumn:"1/-1", cursor:"pointer" }}>
               <input type="checkbox" checked={ex.hasDrop} onChange={e=>onUpdate({...ex, hasDrop:e.target.checked})} style={{ width:15, height:15 }} />
               <span style={{ fontSize:12, color:"#888", fontWeight:600 }}>Include drop set</span>

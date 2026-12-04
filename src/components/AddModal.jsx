@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { TRACK, EX_TYPES, MUSCLE_GROUPS, inferMuscleGroup, inp, uid, titleCase, slugify } from "../constants";
+import { TRACK, EX_TYPES, MUSCLE_GROUPS, inferMuscleGroup, resolveMuscleGroup, unilateralSide, inp, uid, titleCase, slugify } from "../constants";
 import DuplicateExerciseModal from "./DuplicateExerciseModal";
 import ExerciseAutocomplete from "./ExerciseAutocomplete";
 
@@ -79,6 +79,12 @@ export default function AddModal({ onAdd, onClose, findExerciseCandidates, onSav
           <button key={n} onClick={() => setEx(x=>({...x, sets:n}))} style={{ width:46, height:46, borderRadius:10, background:ex.sets===n?"#0a0a0a":"#f5f5f5", color:ex.sets===n?"#fff":"#0a0a0a", border:`1.5px solid ${ex.sets===n?"#0a0a0a":"#e8e8e8"}`, fontSize:17, fontWeight:800, fontFamily:"inherit", cursor:"pointer" }}>{n}</button>
         ))}
       </div>
+      {!ex.isSuperset && (
+        <label style={{ display:"flex", alignItems:"center", gap:8, cursor:"pointer", marginBottom:8 }}>
+          <input type="checkbox" checked={!!ex.unilateral} onChange={e=>setEx(x=>({...x, unilateral:e.target.checked}))} style={{ width:15, height:15 }} />
+          <span style={{ fontSize:13, color:"#888", fontWeight:600 }}>Single {unilateralSide(resolveMuscleGroup(ex.name, ex.muscleGroup)).toLowerCase()} — logs to its own history</span>
+        </label>
+      )}
       <label style={{ display:"flex", alignItems:"center", gap:8, cursor:"pointer" }}>
         <input type="checkbox" checked={ex.hasDrop} onChange={e=>setEx(x=>({...x, hasDrop:e.target.checked}))} style={{ width:15, height:15 }} />
         <span style={{ fontSize:13, color:"#888", fontWeight:600 }}>Include a drop set</span>

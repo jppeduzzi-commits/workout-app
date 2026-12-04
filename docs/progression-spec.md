@@ -179,6 +179,12 @@ Bodyweight: best reps per session, colored by level, plus best reps per level.
    the program editor (slot `alsoWorks`; null = auto). A lift's position
    counts every earlier exercise that worked its main muscle as main OR
    also-works: "3rd exercise working triceps" after a press and dips.
+3b. **Single leg / single arm (2026-12-04).** A one-sided version logs to
+   its own history ("Leg Extensions (Single Leg)", id `leg-extensions-single-leg`,
+   `unilateralVariant`), so it's never compared with two-sided sets. Set per
+   exercise in the editor / Add exercise (slot `unilateral`) or per session
+   with the card switch (`entry.unilateral`); the exercise-list entry is
+   created on first log. "Leg"/"Arm" follows the muscle group.
 3. Zones: tag each session's top set strength (1–5) / hypertrophy (6–15) /
    endurance (16+) and show the rate per zone.
 4. Later: readiness taps (sleep, soreness, stress 1–5) and a "what's going on?"
