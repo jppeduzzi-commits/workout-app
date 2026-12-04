@@ -99,14 +99,16 @@ Bodyweight: best reps per session, colored by level, plus best reps per level.
    Analysis chart, PR tag on the Epley score, read-only check script
    (`scripts/check-progress.mjs`).
 2. **Phase 2 (approved order, 2026-12-03):**
-   a. **Session tags + note suggestions.** One-tap tags on a session or one
-      exercise: Pain/tender (+ body part), Form change, Holding back, Bad
-      sleep, Stress, Fatigue, Different machine, **Off day** (the user's word
-      — not "deload"; an off day is one session or one lift eased off).
-      Tags are suggested from the note text and confirmed with one tap; old
-      notes can get suggested tags for review. Tagged low sessions are
-      explained, not counted as Dip/Down; body-part tags show as a reminder
-      on the next session. New optional fields only; notes stay as written.
+   a. **Ratings (built on `phase2-ratings`; replaces the tags idea).**
+      User decision 2026-12-03: no tags, no "Off day" switch, no guessing
+      from note words — notes stay free text ("ugly sets", "tight hips"),
+      shown back but never interpreted. Instead an optional **1–5 rating**:
+      after confirming "Log session", "How was this workout?" (1 Tough one ·
+      2 Rough · 3 OK · 4 Good · 5 Awesome, or Skip — gentle wording on
+      purpose), plus an optional per-exercise RATE IT row (exercise rating
+      wins). Auto-logged sessions are unrated. A low session rated 1–2 reads
+      "Low · rated n/5" instead of Dip/Down and is left out of the baseline
+      (`EXPLAINED_MAX_RATING = 2`); unrated sessions count normally.
    b. **Bodyweight setting.** One dated body-weight value in Settings, so
       added-load lifts score body + added weight and get a status again.
    c. **Training phases** (new, user request): a dated phase — Gaining,
