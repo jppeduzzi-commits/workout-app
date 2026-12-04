@@ -18,11 +18,21 @@ export const ROLLING_WINDOW = 3;        // trailing average on the chart
 // time and height can't be scored correctly that way (Sled Push would read
 // 50 yards as 50 reps), so they keep history and their measured value only.
 export const SCORED_TRACKING_TYPES = ["reps"];
-// When at least this share of an exercise's scored sets are bodyweight, its
-// weighted sets are *added* load (weighted pull-ups/dips): the score ignores
-// the body, so 45 → 25 lb added reads as a big drop. Charted, but no status
-// until a bodyweight setting exists (Phase 2).
-export const ADDED_LOAD_BW_SHARE = 0.2;
+// Bodyweight exercises come in kinds (exercise.bodyweightMode, else guessed):
+//  "full"    — moves your whole body: pull-ups, chin-ups, dips, muscle-ups,
+//              handstand push-ups. Scored as body weight + added weight
+//              (needs a body weight in Settings; without it, no status).
+//  "partial" — moves part of it: push-ups, rows, pelican curls… Compared by
+//              best reps at the same level AND the same added weight — no
+//              guessed percentages. Levels (Standard/Easy/…) carry the
+//              body position.
+//  "none"    — a normal lift.
+// Guess: full by name; otherwise "partial" when at least this share of the
+// sets are bodyweight sets; otherwise "none".
+export const BODYWEIGHT_SHARE = 0.2;
+export const FULL_BODY_RE = /\b(pull[\s-]?ups?|chin[\s-]?ups?|muscle[\s-]?ups?|handstand push[\s-]?ups?|hspu|dips?|rope climbs?)\b/i;
+const NOT_FULL_RE = /\b(machine|assisted|bench|band(ed)?|negatives?)\b/i;
+export const isFullBodyName = name => FULL_BODY_RE.test(name || "") && !NOT_FULL_RE.test(name || "");
 // A session you rated this low (1 Tough one, 2 Rough) explains itself: if it
 // comes in low it reads "Low · rated", not Dip/Down, and it's left out of
 // the baseline. Unrated sessions count normally.
@@ -101,6 +111,9 @@ export function median(xs) {
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
 
+// Bodyweight comparisons are within the same level AND added weight.
+export const levelKey = (level, added) => (added ? `${level || "unlabeled"}+${added}` : (level || "unlabeled"));
+
 // Scores one set. kind: "weighted" | "bodyweight" | "skipped" (reps unreadable)
 // | "empty" (nothing logged). Never mutates the set.
 export const scoreSet = (s, { trackingType, fillRIR }) => {
@@ -116,7 +129,9 @@ export const scoreSet = (s, { trackingType, fillRIR }) => {
   const estimated = logged === null;
   // Bodyweight has no load, so RIR doesn't enter its tracking — nothing to estimate.
   if (s.bw) {
-    return { kind: "bodyweight", reps, rir: logged, estimated: false, level: s.level || "unlabeled", variation: s.variation || null };
+    const added = num(s.addedWeight) || 0;
+    const level = s.level || "unlabeled";
+    return { kind: "bodyweight", reps, rir: logged, estimated: false, level, variation: s.variation || null, added, key: levelKey(level, added) };
   }
   if (!(weight > 0)) return { kind: "skipped", reason: "no weight", raw: s };
   const effReps = reps + rir;
@@ -143,7 +158,7 @@ export function bodyweightAt(bodyweights, t) {
 // One set of an added-weight lift (pull-ups, dips…) scored as body + added
 // weight. Bodyweight-only sets count the body alone.
 const withBody = (x, bodyLbs, fillRIR) => {
-  const added = x.kind === "weighted" ? x.weight : 0;
+  const added = x.kind === "weighted" ? x.weight : (x.added || 0);
   const rir = x.rir !== null && x.rir !== undefined ? x.rir : fillRIR;
   const estimated = x.kind === "weighted" ? x.estimated : x.rir === null || x.rir === undefined;
   const load = bodyLbs + added;
@@ -158,6 +173,17 @@ export function analyzeExercise(exercise, { bodyweights } = {}) {
   if (!SCORED_TRACKING_TYPES.includes(trackingType)) return unscoredExercise(name, trackingType, log);
   const fillRIR = medianRIR(log, name);
   const fillFromRatings = log.some(e => !isForeignSub(e, name) && (e.sets || []).some(s => loggedRIR(s) !== null));
+
+  // Which kind of exercise this is (see BODYWEIGHT_SHARE).
+  let bwN = 0, wN = 0;
+  log.forEach(e => { if (!isForeignSub(e, name)) (e.sets || []).forEach(st => {
+    const k = scoreSet(st, { trackingType, fillRIR }).kind;
+    if (k === "bodyweight") bwN++; else if (k === "weighted") wN++;
+  }); });
+  const mode = exercise?.bodyweightMode;
+  const bwType = ["full", "partial", "none"].includes(mode) ? mode
+    : isFullBodyName(name) ? "full"
+    : bwN > 0 && bwN / (bwN + wN) >= BODYWEIGHT_SHARE ? "partial" : "none";
 
   const byDate = new Map();
   const excludedSubs = [];
@@ -177,7 +203,12 @@ export function analyzeExercise(exercise, { bodyweights } = {}) {
     const note = String(entry.note || "").trim();
     if (note && !sess.notes.includes(note)) sess.notes.push(note);
     (entry.sets || []).forEach((s, i) => {
-      const sc = scoreSet(s, { trackingType, fillRIR });
+      let sc = scoreSet(s, { trackingType, fillRIR });
+      // Partial bodyweight lift logged with a weight (BW off, e.g. a vest
+      // push-up): it's bodyweight + that added weight, level unknown.
+      if (bwType === "partial" && sc.kind === "weighted") {
+        sc = { kind: "bodyweight", reps: sc.reps, rir: loggedRIR(s), estimated: false, level: "unlabeled", variation: null, added: sc.weight, key: levelKey("unlabeled", sc.weight) };
+      }
       if (sc.kind !== "empty") sess.sets.push({ ...sc, raw: s, setIndex: i });
     });
   });
@@ -188,8 +219,8 @@ export function analyzeExercise(exercise, { bodyweights } = {}) {
     const top = weighted.reduce((best, x) => (!best || x.score > best.score ? x : best), null);
     const levels = {};
     bw.forEach(x => {
-      const cur = levels[x.level];
-      if (!cur || x.reps > cur.reps) levels[x.level] = x;
+      const cur = levels[x.key];
+      if (!cur || x.reps > cur.reps) levels[x.key] = x;
     });
     const bwTop = bw.reduce((best, x) => (!best || x.reps > best.reps ? x : best), null);
     return {
@@ -208,21 +239,20 @@ export function analyzeExercise(exercise, { bodyweights } = {}) {
 
   const bwBestByLevel = {};
   bodyweightSeries.forEach(s => Object.values(s.levels).forEach(x => {
-    const cur = bwBestByLevel[x.level];
-    if (!cur || x.reps > cur.reps) bwBestByLevel[x.level] = { ...x, date: s.date };
+    const cur = bwBestByLevel[x.key];
+    if (!cur || x.reps > cur.reps) bwBestByLevel[x.key] = { ...x, date: s.date };
   }));
 
-  const allSets = sessions.flatMap(s => s.sets);
-  const bwCount = allSets.filter(x => x.kind === "bodyweight").length;
-  const wCount = allSets.filter(x => x.kind === "weighted").length;
-  const addedLoad = wCount > 0 && bwCount / (bwCount + wCount) >= ADDED_LOAD_BW_SHARE;
+  // Whole-body lift with added weight but no body weight on file: the
+  // added weight alone isn't comparable, so no status for those sets.
+  const addedLoad = bwType === "full" && wN > 0;
 
   const latest = sessions[sessions.length - 1] || null;
 
   // Added-weight lift + a body weight on file: one series of body + added
   // weight across bodyweight and weighted sessions, with a normal status.
   const hasBody = bodyweightAt(bodyweights, Date.now()) !== null;
-  if (addedLoad && hasBody) {
+  if (bwType === "full" && hasBody) {
     const combinedSeries = sessions.map(sess => {
       const bodyLbs = bodyweightAt(bodyweights, sess.t);
       const cands = sess.sets.filter(x => x.kind === "weighted" || x.kind === "bodyweight").map(x => withBody(x, bodyLbs, fillRIR));
@@ -231,7 +261,7 @@ export function analyzeExercise(exercise, { bodyweights } = {}) {
     }).filter(Boolean);
     addRolling(combinedSeries);
     return {
-      name, fillRIR, fillFromRatings, addedLoad, combinedBodyweight: true, currentBodyLbs: bodyweightAt(bodyweights, Date.now()),
+      name, bwType, fillRIR, fillFromRatings, addedLoad, combinedBodyweight: true, currentBodyLbs: bodyweightAt(bodyweights, Date.now()),
       sessions, weightedSeries: combinedSeries, bodyweightSeries: [], bwBestByLevel, excludedSubs, status: weightedStatus(combinedSeries),
     };
   }
@@ -240,7 +270,7 @@ export function analyzeExercise(exercise, { bodyweights } = {}) {
     : latest?.bwTop ? bodyweightStatus(bodyweightSeries)
     : null;
 
-  return { name, fillRIR, fillFromRatings, addedLoad, sessions, weightedSeries, bodyweightSeries, bwBestByLevel, excludedSubs, status };
+  return { name, bwType, fillRIR, fillFromRatings, addedLoad, sessions, weightedSeries, bodyweightSeries, bwBestByLevel, excludedSubs, status };
 }
 
 // Non-rep types: no score, no status — just the best measured value per
@@ -322,7 +352,7 @@ export function weightedStatus(series) {
 export function bodyweightStatus(series) {
   const latest = series[series.length - 1];
   if (!latest) return null;
-  const level = latest.top.level;
+  const level = latest.top.key; // level + added weight
   const atLevel = series.filter(s => s.levels[level]);
   const r = statusFrom(atLevel, s => s.levels[level].reps, BW_STATUS_REPS - 1e-9, false);
   if (!r) return null;
