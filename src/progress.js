@@ -18,6 +18,11 @@ export const ROLLING_WINDOW = 3;        // trailing average on the chart
 // time and height can't be scored correctly that way (Sled Push would read
 // 50 yards as 50 reps), so they keep history and their measured value only.
 export const SCORED_TRACKING_TYPES = ["reps"];
+// When at least this share of an exercise's scored sets are bodyweight, its
+// weighted sets are *added* load (weighted pull-ups/dips): the score ignores
+// the body, so 45 → 25 lb added reads as a big drop. Charted, but no status
+// until a bodyweight setting exists (Phase 2).
+export const ADDED_LOAD_BW_SHARE = 0.2;
 
 // ── Parsing ──────────────────────────────────────────────────────────────────
 const num = v => {
@@ -170,12 +175,17 @@ export function analyzeExercise(exercise) {
     if (!cur || x.reps > cur.reps) bwBestByLevel[x.level] = { ...x, date: s.date };
   }));
 
+  const allSets = sessions.flatMap(s => s.sets);
+  const bwCount = allSets.filter(x => x.kind === "bodyweight").length;
+  const wCount = allSets.filter(x => x.kind === "weighted").length;
+  const addedLoad = wCount > 0 && bwCount / (bwCount + wCount) >= ADDED_LOAD_BW_SHARE;
+
   const latest = sessions[sessions.length - 1] || null;
-  const status = latest?.top ? weightedStatus(weightedSeries)
+  const status = latest?.top ? (addedLoad ? null : weightedStatus(weightedSeries))
     : latest?.bwTop ? bodyweightStatus(bodyweightSeries)
     : null;
 
-  return { name, fillRIR, fillFromRatings, sessions, weightedSeries, bodyweightSeries, bwBestByLevel, excludedSubs, status };
+  return { name, fillRIR, fillFromRatings, addedLoad, sessions, weightedSeries, bodyweightSeries, bwBestByLevel, excludedSubs, status };
 }
 
 // Non-rep types: no score, no status — just the best measured value per

@@ -74,7 +74,7 @@ for (const { e, a } of picked) {
     console.log(`NOT SCORED (type "${a.trackingType}"): history only. Best measured value per session: ${a.measureSeries.map(m => `${m.date} ${m.best ?? "—"}${m.unread.length ? ` [unread ${JSON.stringify(m.unread)}]` : ""}`).join(", ")}`);
     continue;
   }
-  console.log(`STATUS: ${statusStr(a.status)}`);
+  console.log(`STATUS: ${a.addedLoad && !a.status ? "no status — weighted sets are added load (needs a bodyweight setting)" : statusStr(a.status)}${a.addedLoad ? "  [added-load exercise]" : ""}`);
   if (a.weightedSeries.length) {
     console.log("  Weighted   date       top set            effR  zone                            score  rolling");
     a.weightedSeries.forEach(p => console.log(

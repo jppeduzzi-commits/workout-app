@@ -56,6 +56,10 @@ reps, often to failure), calisthenics and circuits, so nothing assumes one style
   with the user's name for that version when given.
 - Exercises with both weighted and bodyweight sets (Pullups, Dips) get **two
   series** under one exercise: "Weighted" and "Bodyweight" (by level).
+- **Added-load exercises** (≥ 20% of scored sets bodyweight,
+  `ADDED_LOAD_BW_SHARE` — today Pullups and Dips): the weighted series counts
+  only the added weight, so it's charted with **no status** until a bodyweight
+  setting exists (Phase 2). Their bodyweight series keeps its status.
 - Supersets' B side (`weight2`/`perf2`) belongs to a different exercise and is
   ignored here.
 
@@ -94,7 +98,10 @@ Bodyweight: best reps per session, colored by level, plus best reps per level.
 1. **Phase 1 (approved):** `src/progress.js`, `ProgressChart.jsx`, card status,
    Analysis chart, PR tag on the Epley score, read-only check script
    (`scripts/check-progress.mjs`).
-2. Rate of progression: least-squares slope of score vs date over the last 4–6
+2. Bodyweight setting: one optional body weight (with date) so added-load
+   sets can score body + added weight; then weighted pull-ups/dips get a
+   status again.
+   Rate of progression: least-squares slope of score vs date over the last 4–6
    weeks as %/week (≥ 3 sessions), compared to the lift's own longer-term rate
    ("faster / slower than your usual", neutral wording). Deload tag per session
    (new optional field on new sessions/log entries only) so deloads don't read

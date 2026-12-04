@@ -172,7 +172,7 @@ export default function AnalysisScreen({ ex, log, onBack }) {
                   <div style={{ fontSize:10, color:"#bbb", letterSpacing:"0.1em", textTransform:"uppercase" }}>Progress by session</div>
                   {prog.status
                     ? <span style={{ fontSize:11, fontWeight:800, padding:"3px 8px", borderRadius:6, color:STATUS_COLORS[prog.status.dir].color, background:STATUS_COLORS[prog.status.dir].bg }}>{statusText(prog.status)}</span>
-                    : <span style={{ fontSize:10, color:"#bbb" }}>Status after {MIN_SESSIONS + 1} sessions</span>}
+                    : <span style={{ fontSize:10, color:"#bbb" }}>{prog.addedLoad && prog.sessions[prog.sessions.length - 1]?.top ? "No status for added weight yet" : `Status after ${MIN_SESSIONS + 1} sessions`}</span>}
                 </div>
 
                 {weightedPoints.length > 0 && (
@@ -199,6 +199,7 @@ export default function AnalysisScreen({ ex, log, onBack }) {
                 )}
 
                 <div style={{ fontSize:10, color:"#aaa", marginTop:10, lineHeight:1.5 }}>
+                  {prog.addedLoad && weightedPoints.length > 0 && <>Weighted sets here count only the added weight, not your body, so they're charted without a status. </>}
                   {weightedPoints.length > 0 && <>Score = weight × (1 + (reps + RIR) ÷ 30), using each session's best set. Called "Est. 1RM" up to 8 reps-plus-RIR, "Performance" above that — only compare it within this exercise. </>}
                   Status compares your last session with the middle of the 3 before it.
                 </div>
