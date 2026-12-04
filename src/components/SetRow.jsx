@@ -1,7 +1,8 @@
 import { useState, useRef } from "react";
 import { inp } from "../constants";
+import BWPicker from "./BWPicker";
 
-export default function SetRow({ s, i, isDrop, track, readOnly, onUpdate, onDelete, effortScale, suggestion, estimate }) {
+export default function SetRow({ s, i, isDrop, track, readOnly, onUpdate, onToggleBW, onPickBW, onDelete, effortScale, suggestion, estimate, savedNames }) {
   const rowBg     = isDrop ? "#fffbeb" : "#f8f8f8";
   const rowBorder = isDrop ? "1px solid #fde68a" : "1px solid #e8e8e8";
   const [offset, setOffset] = useState(0);
@@ -52,10 +53,11 @@ export default function SetRow({ s, i, isDrop, track, readOnly, onUpdate, onDele
           <div style={{ display:"grid", gridTemplateColumns:gridCols, gap:"0 6px", alignItems:"center", padding:"6px 0" }}>
             <div style={{ fontSize:isDrop?10:12, color:isDrop?"#92400e":"#888", fontWeight:isDrop?700:400 }}>{isDrop ? "↓" : i+1}</div>
 
-            <div style={{ display:"flex", gap:4 }}>
-              <button onClick={() => onUpdate("bw", !s.bw)} style={{ padding:"4px 6px", fontSize:11, fontWeight:800, background:s.bw?"#2563eb":"#f8f8f8", color:s.bw?"#fff":"#888", border:`1.5px solid ${s.bw?"#2563eb":"#e8e8e8"}`, borderRadius:5, cursor:"pointer", flexShrink:0, fontFamily:"inherit" }}>BW</button>
-              {!s.bw && <input disabled={readOnly} value={s.weight} onChange={e=>onUpdate("weight",e.target.value)} placeholder="lbs" style={{ ...inp, padding:"5px 7px", fontSize:12, background:rowBg, border:rowBorder }} />}
-            </div>
+            <BWPicker bw={s.bw} level={s.level} variation={s.variation} weight={s.weight} readOnly={readOnly} bg={rowBg} border={rowBorder}
+              saved={savedNames}
+              onToggleBW={onToggleBW}
+              onWeight={v => onUpdate("weight", v)}
+              onPick={onPickBW} />
 
             <input disabled={readOnly} value={s.perf} onChange={e=>onUpdate("perf",e.target.value)} placeholder={track.ph} style={{ ...inp, padding:"5px 7px", fontSize:12, background:rowBg, border:rowBorder }} />
 

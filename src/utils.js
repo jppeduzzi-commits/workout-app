@@ -148,3 +148,39 @@ export const estimateSet = (sets, prevSets, i, ex) => {
   const reps = estimateReps(last.weight, last.perf, effortToRIR(last), s.weight);
   return reps && { reps, from: `last time: ${last.weight}×${last.perf}` };
 };
+
+// Bodyweight progressions: how hard a BW set was (knees vs. decline
+// push-ups, feet on the ground vs. on a box for inverted rows), so one
+// exercise covers every version. Each BW set has a level, and can carry a
+// short name of your own for that version ("Feet on box").
+export const BW_LEVELS = [
+  { key: "easy",   name: "Easy",   short: "Easy", color: "#15803d", bg: "#f0fdf4", border: "#bbf7d0" },
+  { key: "medium", name: "Medium", short: "Med",  color: "#b45309", bg: "#fffbeb", border: "#fde68a" },
+  { key: "hard",   name: "Hard",   short: "Hard", color: "#b91c1c", bg: "#fef2f2", border: "#fecaca" },
+];
+export const bwLevel = key => BW_LEVELS.find(l => l.key === key) || null;
+export const bwLevelIndex = key => BW_LEVELS.findIndex(l => l.key === key);
+// One step easier, for drop sets; stays at Easy once there.
+export const bwEasier = key => key ? BW_LEVELS[Math.max(0, bwLevelIndex(key) - 1)].key : null;
+
+// A set's BW fields; side "2" is superset exercise B.
+export const bwOf = (s, side = "") => ({ bw: !!s?.["bw" + side], level: s?.["level" + side] || null, variation: s?.["variation" + side] || null });
+
+// Compact text for the LAST column and history: your name, else the level.
+export const bwLabel = (s, side = "") => {
+  const b = bwOf(s, side);
+  if (!b.bw) return null;
+  return b.variation || bwLevel(b.level)?.short || "BW";
+};
+
+// Names you've given BW versions in an exercise's log, most recent first,
+// each with the level it was logged at.
+export const bwSavedNames = (log, side = "") => {
+  const out = [], seen = new Set();
+  (log || []).forEach(e => (e.sets || []).forEach(st => {
+    const b = bwOf(st, side);
+    const k = b.variation?.toLowerCase();
+    if (b.bw && k && !seen.has(k)) { seen.add(k); out.push({ name: b.variation, level: b.level }); }
+  }));
+  return out;
+};

@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { TODAY, TODAYFMT, fmtDate, parseDateStr, AUTO_LOG_HOURS, copy, inferMuscleGroup } from "../constants";
-import { sumReps } from "../utils";
+import { sumReps, bwSavedNames } from "../utils";
 import { fbLoadSessions, fbSaveSessions, fbLoadDraft, fbSaveDraft, fbClearDraft, fbAppendExerciseLog, fbRecordSubUsage } from "../db";
 import ExerciseLogRow from "./ExerciseLogRow";
 import AnalysisScreen from "./AnalysisScreen";
@@ -134,6 +134,14 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     const fromOtherSplit = latest.splitId && latest.splitId !== splitId;
     const viaSplit = fromOtherSplit ? (splits || []).find(s => s.id === latest.splitId)?.name || null : null;
     return { sets: latest.sets, note: latest.note, isSub: latest.isSub, subName: latest.subName, repCounter: latest.repCounter, repGoal: latest.repGoal, repTotal: latest.repTotal, _viaSplit: viaSplit };
+  };
+
+  // Names you've given bodyweight versions of an exercise, most recent
+  // first (b = superset exercise B).
+  const getSavedBW = (exerciseId) => {
+    if (!exerciseId) return { a: [], b: [] };
+    const log = [...(catalogById[exerciseId]?.log || [])].sort((a, b) => (parseDateStr(b.date)?.getTime() || 0) - (parseDateStr(a.date)?.getTime() || 0));
+    return { a: bwSavedNames(log), b: bwSavedNames(log, "2") };
   };
 
   // Substitution suggestions for one exercise: your own most-used subs for
@@ -323,6 +331,8 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
             prevEntry={getPrev(ex.exerciseId)}
             subPrevEntry={getPrev(current[ex.id]?.subExerciseId)}
             subSuggestions={getSubSuggestions(ex.exerciseId)}
+            savedBW={getSavedBW(ex.exerciseId)}
+            subSavedBW={getSavedBW(current[ex.id]?.subExerciseId)}
             onChange={val => handleChange(ex.id, val)}
             sessions={sessions}
             hideEstimates={editingSession}

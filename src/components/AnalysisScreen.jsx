@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { calc1RM, calcNextSession, effortToRIR } from "../utils";
+import { calc1RM, calcNextSession, effortToRIR, bwLabel, bwLevel, bwLevelIndex } from "../utils";
 import { PCTS, TRACK, fmtDate, parseDateStr, inp } from "../constants";
 
 export default function AnalysisScreen({ ex, log, onBack }) {
@@ -26,7 +26,7 @@ export default function AnalysisScreen({ ex, log, onBack }) {
       const effRir = effortToRIR(set);
       if (pairWithReps) {
         if (set.perf && set.reps) {
-          numericSets.push({ date:entry.date, weight: set.bw ? null : (parseFloat(set.weight) || null), bw: !!set.bw, value: set.perf, reps: parseFloat(set.reps), rir: set.rir, rpe: set.rpe, effRir });
+          numericSets.push({ date:entry.date, weight: set.bw ? null : (parseFloat(set.weight) || null), bw: !!set.bw, level: set.level || null, variation: set.variation || null, value: set.perf, reps: parseFloat(set.reps), rir: set.rir, rpe: set.rpe, effRir });
         }
       } else if (!set.bw && set.weight && set.perf) {
         numericSets.push({ date:entry.date, weight:parseFloat(set.weight), reps:parseFloat(set.perf), rir: set.rir, rpe: set.rpe, effRir });
@@ -53,6 +53,22 @@ export default function AnalysisScreen({ ex, log, onBack }) {
     numericSets.forEach(s => {
       if (!bestSet || (s.weight * s.reps) > (bestSet.weight * bestSet.reps)) bestSet = s;
     });
+  }
+
+  // Bodyweight sets grouped by progression (knees, incline, decline…), with
+  // the best reps for each, listed easiest → hardest.
+  const bwProgress = [];
+  if (isReps && !pairWithReps) {
+    const byVar = {};
+    sortedLog.forEach(entry => (entry?.sets || []).forEach(set => {
+      const reps = parseFloat(set.perf);
+      if (!set.bw || !(reps > 0)) return;
+      const key = `${set.level || ""}|${(set.variation || "").toLowerCase()}`;
+      const cur = byVar[key] || (byVar[key] = { key, level:set.level || null, name:set.variation || bwLevel(set.level)?.name || "Bodyweight", best:0, bestDate:null, sets:0, lastDate:null });
+      cur.sets++; cur.lastDate = entry.date;
+      if (reps >= cur.best) { cur.best = reps; cur.bestDate = entry.date; }
+    }));
+    bwProgress.push(...Object.values(byVar).sort((a, b) => bwLevelIndex(a.level) - bwLevelIndex(b.level) || a.name.localeCompare(b.name)));
   }
 
   const nextSession = calcNextSession(sortedLog[sortedLog.length - 1]?.sets, ex);
@@ -120,7 +136,7 @@ export default function AnalysisScreen({ ex, log, onBack }) {
               </div>
             )}
           </div>
-        ) : !bestSet ? (
+        ) : !bestSet && bwProgress.length === 0 ? (
           <div style={{ textAlign:"center", padding:"60px 20px", color:"#bbb" }}>
             <div style={{ fontSize:40, marginBottom:12 }}>📊</div>
             <div style={{ fontSize:15, fontWeight:700, color:"#888", marginBottom:8 }}>No data yet</div>
@@ -128,17 +144,39 @@ export default function AnalysisScreen({ ex, log, onBack }) {
           </div>
         ) : (
           <>
+            {bwProgress.length > 0 && (
+              <div style={{ background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:14, padding:16, marginBottom:14 }}>
+                <div style={{ fontSize:10, color:"#bbb", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:10 }}>Bodyweight progressions · easier → harder</div>
+                {bwProgress.map((v, i) => (
+                  <div key={v.key} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"8px 0", borderBottom:i < bwProgress.length-1 ? "1px solid #f0f0f0" : "none" }}>
+                    <div>
+                      <div style={{ display:"flex", alignItems:"center", gap:6 }}>
+                        {bwLevel(v.level) && <span style={{ fontSize:10, fontWeight:800, color:bwLevel(v.level).color, background:bwLevel(v.level).bg, border:`1px solid ${bwLevel(v.level).border}`, borderRadius:4, padding:"1px 5px" }}>{bwLevel(v.level).name}</span>}
+                        {(v.name !== bwLevel(v.level)?.name) && <span style={{ fontSize:13, fontWeight:700, color:"#0a0a0a" }}>{v.name}</span>}
+                      </div>
+                      <div style={{ fontSize:11, color:"#bbb" }}>{v.sets} set{v.sets===1?"":"s"} · last {fmtDate(v.lastDate) || v.lastDate}</div>
+                    </div>
+                    <div style={{ textAlign:"right" }}>
+                      <div style={{ fontSize:16, fontWeight:900, color:"#1d4ed8" }}>{v.best} reps</div>
+                      <div style={{ fontSize:10, color:"#bbb" }}>best · {fmtDate(v.bestDate) || v.bestDate}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {bestSet && (
             <div style={{ background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:14, padding:16, marginBottom:14 }}>
               <div style={{ fontSize:10, color:"#bbb", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:8 }}>All-time best set</div>
               {pairWithReps ? (
                 <div style={{ fontSize:26, fontWeight:900, color:"#0a0a0a", marginBottom:4 }}>
-                  {bestSet.bw ? "BW" : bestSet.weight ? `${bestSet.weight}lbs · ` : ""}{track.label}: {bestSet.value} × {bestSet.reps} reps
+                  {bestSet.bw ? `${bwLabel(bestSet)} · ` : bestSet.weight ? `${bestSet.weight}lbs · ` : ""}{track.label}: {bestSet.value} × {bestSet.reps} reps
                 </div>
               ) : (
                 <div style={{ fontSize:26, fontWeight:900, color:"#0a0a0a", marginBottom:4 }}>{bestSet.weight}lbs × {bestSet.reps} reps</div>
               )}
               <div style={{ fontSize:11, color:"#bbb" }}>{!pairWithReps && bestSet.rir != null ? `RIR ${bestSet.rir} · ` : !pairWithReps && bestSet.rpe != null ? `RPE ${bestSet.rpe} · ` : ""}{fmtDate(bestSet.date) || bestSet.date}</div>
             </div>
+            )}
 
             {showPercentages && best1RM && (
               <div style={{ background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:14, padding:16, marginBottom:14 }}>
@@ -166,7 +204,7 @@ export default function AnalysisScreen({ ex, log, onBack }) {
               </div>
             )}
 
-            {isCarries && (
+            {isCarries && bestSet && (
               <div style={{ background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:14, padding:16, marginBottom:14 }}>
                 <div style={{ fontSize:10, color:"#bbb", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:8 }}>Carries progression</div>
                 <div style={{ fontSize:14, color:"#0a0a0a", fontWeight:600, marginBottom:4 }}>Best: {bestSet.weight}lbs for {bestSet.reps} {ex.trackingType}</div>
@@ -174,7 +212,7 @@ export default function AnalysisScreen({ ex, log, onBack }) {
               </div>
             )}
 
-            {isPlyometric && (
+            {isPlyometric && bestSet && (
               <div style={{ background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:14, padding:16, marginBottom:14 }}>
                 <div style={{ fontSize:10, color:"#bbb", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:8 }}>Volume tracking</div>
                 <div style={{ fontSize:14, color:"#0a0a0a", fontWeight:600, marginBottom:4 }}>Best: {bestSet.reps} {ex.trackingType}</div>
@@ -188,16 +226,17 @@ export default function AnalysisScreen({ ex, log, onBack }) {
                 if (!s?.sets) return null;
                 const top = pairWithReps
                   ? s.sets.filter(st => st.perf && st.reps).sort((a,b) => (parseFloat(b.perf)||0) - (parseFloat(a.perf)||0))[0]
-                  : s.sets.filter(st => st.weight && st.perf && !st.bw).sort((a,b) => parseFloat(b.weight)*parseFloat(b.perf) - parseFloat(a.weight)*parseFloat(a.perf))[0];
+                  : (s.sets.filter(st => st.weight && st.perf && !st.bw).sort((a,b) => parseFloat(b.weight)*parseFloat(b.perf) - parseFloat(a.weight)*parseFloat(a.perf))[0]
+                    || s.sets.filter(st => st.bw && st.perf).sort((a,b) => (parseFloat(b.perf)||0) - (parseFloat(a.perf)||0))[0]);
                 if (!top) return null;
                 const orm = isReps && isCompound ? calc1RM(top.weight, top.perf, effortToRIR(top) != null ? effortToRIR(top) : 1) : null;
                 return (
                   <div key={i} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"10px 0", borderBottom:i < recent.length-1 ? "1px solid #f0f0f0" : "none" }}>
                     <div>
                       {pairWithReps ? (
-                        <div style={{ fontSize:13, fontWeight:700, color:"#0a0a0a" }}>{top.bw ? "BW" : top.weight ? `${top.weight}lbs · ` : ""}{track.label}: {top.perf} × {top.reps} reps</div>
+                        <div style={{ fontSize:13, fontWeight:700, color:"#0a0a0a" }}>{top.bw ? `${bwLabel(top)} · ` : top.weight ? `${top.weight}lbs · ` : ""}{track.label}: {top.perf} × {top.reps} reps</div>
                       ) : (
-                        <div style={{ fontSize:13, fontWeight:700, color:"#0a0a0a" }}>{top.weight}lbs × {top.perf}</div>
+                        <div style={{ fontSize:13, fontWeight:700, color:"#0a0a0a" }}>{top.bw ? bwLabel(top) : `${top.weight}lbs`} × {top.perf}</div>
                       )}
                       <div style={{ fontSize:11, color:"#bbb" }}>{!pairWithReps && top.rir != null ? `RIR ${top.rir} · ` : !pairWithReps && top.rpe != null ? `RPE ${top.rpe} · ` : ""}{fmtDate(s.date) || s.date}</div>
                     </div>

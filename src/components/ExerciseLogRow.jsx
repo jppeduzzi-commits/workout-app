@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { TRACK, inp, roundTo, titleCase, slugify, inferMuscleGroup } from "../constants";
-import { parseRepRange, calcSet2Suggestion, calcNextSession, estimateSet, effortToRIR, sumReps } from "../utils";
+import { parseRepRange, calcSet2Suggestion, calcNextSession, estimateSet, effortToRIR, sumReps, bwLabel, bwOf, bwEasier } from "../utils";
 import SetRow from "./SetRow";
+import BWPicker from "./BWPicker";
 import Tag from "./Tag";
 import Toggle from "./Toggle";
 import DuplicateExerciseModal from "./DuplicateExerciseModal";
@@ -14,7 +15,7 @@ function makeRows(ex) {
   return Array.from({ length: ex.hasDrop ? ex.sets + 1 : ex.sets }, () => ({ ...base }));
 }
 
-export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onChange, readOnly, sessions, onViewAnalysis, effortScale: defaultEffortScale, findExerciseCandidates, onSaveExercise, classifyNewExercise, exerciseNameOptions, isAdHoc, onRemove, subSuggestions, hideEstimates }) {
+export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onChange, readOnly, sessions, onViewAnalysis, effortScale: defaultEffortScale, findExerciseCandidates, onSaveExercise, classifyNewExercise, exerciseNameOptions, isAdHoc, onRemove, subSuggestions, hideEstimates, savedBW, subSavedBW }) {
   const [open, setOpen] = useState(false);
   const [dupCheck, setDupCheck] = useState(null);
   const [classifyingSub, setClassifyingSub] = useState(false);
@@ -33,7 +34,7 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   const subDropdownValue = matchedSubOption ? subExerciseIdSel : "__new__";
   const isTypingNewSub   = !hasSubOptions || !matchedSubOption;
   const logged   = ex.isSuperset
-    ? sets.some(s => s.weight || s.perf || s.weight2 || s.perf2)
+    ? sets.some(s => s.weight || s.perf || s.weight2 || s.perf2 || s.bw || s.bw2)
     : sets.some(s => s.bw || s.weight || s.perf);
 
   // While substituting, "last time" comes from the substitute's own global
@@ -44,6 +45,10 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   const prevSubName = effectivePrev?.subName || "";
 
   const viaSplit = effectivePrev?._viaSplit || null;
+
+  // Names you've given bodyweight versions of this exercise before
+  // ({a, b} — b is superset exercise B).
+  const bwSaved = (isSub ? subSavedBW : savedBW) || { a: [], b: [] };
 
   // Rep counter — an ephemeral, per-session toggle (resets off like the
   // substitution toggle) that tallies reps across sets as they're logged and,
@@ -126,11 +131,11 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   const enrichedSets = sets.map((s, i) => {
     if (!prevSets[i]) return { ...s, _prev:"—", _prevA:"—", _prevB:"—", _prevIsSub:false, _prevRir:null };
     if (ex.isSuperset) {
-      const pA = prevSets[i].bw  ? `BW×${prevSets[i].perf||"—"}`  : `${prevSets[i].weight||"—"}×${prevSets[i].perf||"—"}`;
-      const pB = prevSets[i].bw2 ? `BW×${prevSets[i].perf2||"—"}` : `${prevSets[i].weight2||"—"}×${prevSets[i].perf2||"—"}`;
+      const pA = `${bwLabel(prevSets[i]) || prevSets[i].weight || "—"}×${prevSets[i].perf||"—"}`;
+      const pB = `${bwLabel(prevSets[i], "2") || prevSets[i].weight2 || "—"}×${prevSets[i].perf2||"—"}`;
       return { ...s, _prev:pA, _prevA:pA, _prevB:pB, _prevIsSub:false, _prevRir:null };
     }
-    const weightPart = prevSets[i].bw ? "BW" : (prevSets[i].weight || "—");
+    const weightPart = bwLabel(prevSets[i]) || (prevSets[i].weight || "—");
     const raw = pairWithReps
       ? `${weightPart}·${prevSets[i].perf||"—"}×${prevSets[i].reps||"—"}`
       : `${weightPart}×${prevSets[i].perf||"—"}`;
@@ -145,10 +150,34 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
     const n = sets.map((s,idx) => idx===i ? {...s,[f]:v} : s);
     onChange({...entry, sets:n});
   };
+  const isDropRow = i => (ex.hasDrop && i === ex.sets) || !!sets[i]?.isDropSet;
+  // Turning BW on picks up the level and name from the set above (one level
+  // easier if this row is a drop set), else from the same set last time, so
+  // it only needs changing when you switch versions. side "2" = superset B.
+  const toggleBW = (i, side = "") => {
+    const cur = bwOf(sets[i], side);
+    let level = null, variation = null;
+    if (!cur.bw) {
+      const above = i > 0 ? bwOf(sets[i-1], side) : null;
+      const last  = bwOf(prevSets[i], side);
+      if (above?.bw && above.level) {
+        level = isDropRow(i) ? bwEasier(above.level) : above.level;
+        variation = isDropRow(i) && level !== above.level ? null : above.variation;
+      } else if (last.bw) { level = last.level; variation = last.variation; }
+    }
+    const n = sets.map((x, idx) => idx !== i ? x : { ...x, ["bw"+side]: !cur.bw, ["level"+side]: level, ["variation"+side]: variation });
+    onChange({...entry, sets:n});
+  };
+  const pickBW = (i, level, variation, side = "") => {
+    const n = sets.map((x, idx) => idx !== i ? x : { ...x, ["level"+side]: level, ["variation"+side]: variation });
+    onChange({...entry, sets:n});
+  };
   const addSet = () => {
+    const last = sets[sets.length - 1];
     const newRow = ex.isSuperset
-      ? {bw:false, weight:"", perf:"", rir:null, bw2:false, weight2:"", perf2:""}
-      : {bw:false, weight:"", perf:"", rir:null, reps:""};
+      ? {bw:!!last?.bw, level:last?.bw ? last.level || null : null, variation:last?.bw ? last.variation || null : null, weight:"", perf:"", rir:null,
+         bw2:!!last?.bw2, level2:last?.bw2 ? last.level2 || null : null, variation2:last?.bw2 ? last.variation2 || null : null, weight2:"", perf2:""}
+      : {bw:!!last?.bw, level:last?.bw ? last.level || null : null, variation:last?.bw ? last.variation || null : null, weight:"", perf:"", rir:null, reps:""};
     onChange({...entry, sets:[...sets, newRow]});
   };
   // Tacks on an extra set flagged as a drop set, decided in the moment rather
@@ -159,7 +188,11 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
     const last = sets[sets.length - 1];
     const lastWeight = last && !last.bw ? parseFloat(last.weight) : NaN;
     const prefillWeight = !isNaN(lastWeight) && lastWeight > 0 ? String(roundTo(lastWeight * 0.5, 2.5)) : "";
-    const newRow = {bw:false, weight:prefillWeight, perf:"", rir:null, reps:"", isDropSet:true};
+    // Bodyweight: there's no weight to drop, so drop a level instead (feet
+    // off the box, bar higher…). Each further drop goes one level easier.
+    const newRow = last?.bw
+      ? {bw:true, level:bwEasier(last.level), variation:null, weight:"", perf:"", rir:null, reps:"", isDropSet:true}
+      : {bw:false, weight:prefillWeight, perf:"", rir:null, reps:"", isDropSet:true};
     onChange({...entry, sets:[...sets, newRow]});
   };
   const delSet = i => onChange({...entry, sets:sets.filter((_,idx) => idx!==i)});
@@ -331,13 +364,15 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
                 <div key={i} style={{ marginBottom:10 }}>
                   <div style={{ display:"grid", gridTemplateColumns:"26px 1fr 1fr 56px", gap:"0 6px", alignItems:"center", marginBottom:4 }}>
                     <div style={{ fontSize:11, fontWeight:800, color:"#0a0a0a" }}>{i+1}A</div>
-                    <input disabled={readOnly} value={s.weight||""} onChange={e=>updSet(i,"weight",e.target.value)} placeholder="lbs" style={{ ...inp, padding:"5px 7px", fontSize:12, background:"#f8f8f8", border:"1px solid #e8e8e8" }} />
+                    <BWPicker {...bwOf(s)} weight={s.weight} readOnly={readOnly} bg="#f8f8f8" border="1px solid #e8e8e8" saved={bwSaved.a}
+                      onToggleBW={() => toggleBW(i)} onWeight={v => updSet(i,"weight",v)} onPick={(lvl, v) => pickBW(i, lvl, v)} />
                     <input disabled={readOnly} value={s.perf||""} onChange={e=>updSet(i,"perf",e.target.value)} placeholder="reps" style={{ ...inp, padding:"5px 7px", fontSize:12, background:"#f8f8f8", border:"1px solid #e8e8e8" }} />
                     <div style={{ fontSize:11, textAlign:"right", color:"#bbb", paddingLeft:2 }}>{s._prevA||"—"}</div>
                   </div>
                   <div style={{ display:"grid", gridTemplateColumns:"26px 1fr 1fr 56px", gap:"0 6px", alignItems:"center" }}>
                     <div style={{ fontSize:11, fontWeight:800, color:"#555" }}>{i+1}B</div>
-                    <input disabled={readOnly} value={s.weight2||""} onChange={e=>updSet(i,"weight2",e.target.value)} placeholder="lbs" style={{ ...inp, padding:"5px 7px", fontSize:12, background:"#f8f8f8", border:"1px solid #e8e8e8" }} />
+                    <BWPicker {...bwOf(s, "2")} weight={s.weight2} readOnly={readOnly} bg="#f8f8f8" border="1px solid #e8e8e8" saved={bwSaved.b}
+                      onToggleBW={() => toggleBW(i, "2")} onWeight={v => updSet(i,"weight2",v)} onPick={(lvl, v) => pickBW(i, lvl, v, "2")} />
                     <input disabled={readOnly} value={s.perf2||""} onChange={e=>updSet(i,"perf2",e.target.value)} placeholder="reps" style={{ ...inp, padding:"5px 7px", fontSize:12, background:"#f8f8f8", border:"1px solid #e8e8e8" }} />
                     <div style={{ fontSize:11, textAlign:"right", color:"#bbb", paddingLeft:2 }}>{s._prevB||"—"}</div>
                   </div>
@@ -363,6 +398,9 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
                     suggestion={suggestion}
                     estimate={showEstimates && !suggestion ? estimateSet(sets, prevSets, i, ex) : null}
                     onUpdate={(f,v) => updSet(i,f,v)}
+                    onToggleBW={() => toggleBW(i)}
+                    onPickBW={(lvl, v) => pickBW(i, lvl, v)}
+                    savedNames={bwSaved.a}
                     onDelete={() => delSet(i)}
                   />
                 );
@@ -372,7 +410,7 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
 
           {(ex.hasDrop || sets.some(s => s.isDropSet)) && (
             <div style={{ background:"#fffbeb", border:"1px solid #fde68a", borderRadius:7, padding:"6px 10px", fontSize:11, color:"#92400e", marginBottom:8 }}>
-              ↓ Drop set = 50% weight, go to failure
+              ↓ Drop set = {sets.some(s => s.isDropSet && s.bw) ? "drop a level (easier version), go to failure" : "50% weight, go to failure"}
             </div>
           )}
 
