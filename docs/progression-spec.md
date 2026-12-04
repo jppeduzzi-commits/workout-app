@@ -114,8 +114,17 @@ Bodyweight: best reps per session, colored by level, plus best reps per level.
       on the profile. Added-load lifts (Pullups, Dips) then score body
       weight as of each session's date + added weight, bodyweight and
       weighted sessions in one series with a normal status; PR uses the same.
-      Pure bodyweight exercises (inverted rows, push-ups) stay best reps per
-      level — they don't move full body weight.
+      Bodyweight kinds (user decision 2026-12-03 — levels, not guessed
+      percentages): **whole body** (pull-ups, chin-ups, dips, muscle-ups,
+      HSPU — by name, `FULL_BODY_RE`) = body + added weight; **partial**
+      (push-ups, rows, pelican curls, BW skull crushers — guessed when ≥ 20%
+      of sets are bodyweight) = best reps at the same level AND same added
+      weight, so a new vest weight starts fresh instead of reading as a drop;
+      **none** = normal lift. Per-exercise override in the program editor
+      ("Body weight in this lift", stored as slot `bodyweightMode`). Bodyweight
+      sets can carry `addedWeight` (vest/belt) from the level menu.
+      Later: holds (planche, handstand, L-sit) as longest hold at the same
+      level once time-tracked exercises are scored.
    c. **Training phases** (new, user request): a dated phase — Gaining,
       Maintaining, Cutting, or a **Deload phase** (a planned period, usually
       ~1 week, with a target % of normal load; the user doesn't deload but
