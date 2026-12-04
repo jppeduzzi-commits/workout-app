@@ -233,21 +233,25 @@ const withBody = (x, bodyLbs, fillRIR) => {
 // worked out here from the other exercises logged in the same workout
 // (same split, day and date), ordered by program position. Returns a copy
 // of the catalog with groupPos filled in; stored values are never changed.
-// groupOf(exercise) → muscle group name.
-export function annotateGroupPositions(catalog, groupOf) {
+// groupOf(exercise) → its main muscle group; alsoOf(exercise) → other
+// muscles it also works. A lift's position counts every earlier exercise
+// that worked its main muscle, as main OR also-works (an incline press
+// before a tricep extension makes it the 2nd exercise working triceps).
+export function annotateGroupPositions(catalog, groupOf, alsoOf = () => []) {
   const byWorkout = new Map();
   (catalog || []).forEach(ex => (ex.log || []).forEach((le, i) => {
     if (!le.splitId || !le.dayKey || !le.date) return;
     const k = `${le.splitId}|${le.dayKey}|${le.date}`;
     if (!byWorkout.has(k)) byWorkout.set(k, []);
-    byWorkout.get(k).push({ exId: ex.id, i, order: le.order ?? le.exerciseIndex ?? 999, group: le.group || groupOf(ex) });
+    const group = le.group || groupOf(ex);
+    byWorkout.get(k).push({ exId: ex.id, i, order: le.order ?? le.exerciseIndex ?? 999, group, also: alsoOf(ex, group) || [] });
   }));
   const pos = new Map();
   byWorkout.forEach(list => {
-    const counts = {};
+    const worked = {}; // muscle → exercises so far that worked it
     list.sort((a, b) => a.order - b.order).forEach(m => {
-      counts[m.group] = (counts[m.group] || 0) + 1;
-      pos.set(`${m.exId}|${m.i}`, { group: m.group, groupPos: counts[m.group] });
+      pos.set(`${m.exId}|${m.i}`, { group: m.group, groupPos: (worked[m.group] || 0) + 1 });
+      [m.group, ...m.also].forEach(g => { worked[g] = (worked[g] || 0) + 1; });
     });
   });
   return (catalog || []).map(ex => ({
@@ -261,7 +265,7 @@ export function annotateGroupPositions(catalog, groupOf) {
 }
 
 export const ordinal = n => `${n}${["th", "st", "nd", "rd"][(n % 100 > 10 && n % 100 < 14) ? 0 : Math.min(n % 10, 4) % 4] || "th"}`;
-export const positionText = (groupPos, group) => groupPos && group ? `${ordinal(groupPos)} ${group.toLowerCase()} exercise` : null;
+export const positionText = (groupPos, group) => groupPos && group ? `${ordinal(groupPos)} exercise working ${group.toLowerCase()}` : null;
 
 export function analyzeExercise(exercise, { bodyweights, phases } = {}) {
   const name = exercise?.name || "";

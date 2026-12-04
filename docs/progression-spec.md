@@ -171,6 +171,14 @@ Bodyweight: best reps per session, colored by level, plus best reps per level.
    read (`resolveMuscleGroup`: curls → Biceps; extensions, skullcrushers,
    dips, pushdowns, kickbacks, presses → Triceps); stored values unchanged.
    The AI classifier now returns the new groups.
+   **Main muscle + "also works" (user decision 2026-12-04, option B):**
+   compound lifts work more than one muscle (a dip or incline press also
+   works triceps and shoulders; rows/pull-ups also work biceps). Each
+   exercise keeps its main group (dips → Chest, with the presses) plus an
+   "also works" list, guessed by movement (`inferAlsoWorks`) and editable in
+   the program editor (slot `alsoWorks`; null = auto). A lift's position
+   counts every earlier exercise that worked its main muscle as main OR
+   also-works: "3rd exercise working triceps" after a press and dips.
 3. Zones: tag each session's top set strength (1–5) / hypertrophy (6–15) /
    endurance (16+) and show the rate per zone.
 4. Later: readiness taps (sleep, soreness, stress 1–5) and a "what's going on?"

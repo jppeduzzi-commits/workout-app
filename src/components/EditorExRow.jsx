@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { TRACK, EX_TYPES, MUSCLE_GROUPS, inferMuscleGroup, resolveMuscleGroup, inp, titleCase, slugify } from "../constants";
+import { TRACK, EX_TYPES, MUSCLE_GROUPS, inferMuscleGroup, resolveMuscleGroup, inferAlsoWorks, inp, titleCase, slugify } from "../constants";
 import DuplicateExerciseModal from "./DuplicateExerciseModal";
 import ExerciseAutocomplete from "./ExerciseAutocomplete";
 
@@ -84,6 +84,26 @@ export default function EditorExRow({ ex, onUpdate, onDelete, onGripStart, elRef
                 {MUSCLE_GROUPS.map(g => <option key={g} value={g}>{g}</option>)}
               </select>
             </div>
+            {(() => {
+              // Other muscles this lift also works — counted when judging
+              // what was already worked earlier in a workout.
+              const main = resolveMuscleGroup(ex.name, ex.muscleGroup);
+              const also = Array.isArray(ex.alsoWorks) ? ex.alsoWorks : inferAlsoWorks(ex.name, main);
+              const toggle = g => onUpdate({ ...ex, alsoWorks: also.includes(g) ? also.filter(x => x !== g) : [...also, g] });
+              return (
+                <div style={{ gridColumn:"1/-1" }}>
+                  <label style={{ fontSize:10, color:"#bbb", fontWeight:700, display:"block", marginBottom:4 }}>
+                    ALSO WORKS {Array.isArray(ex.alsoWorks) && <button onClick={() => onUpdate({ ...ex, alsoWorks: null })} style={{ background:"none", border:"none", color:"#2563eb", fontSize:10, fontWeight:700, cursor:"pointer", padding:0, marginLeft:6 }}>reset to auto</button>}
+                  </label>
+                  <div style={{ display:"flex", flexWrap:"wrap", gap:5 }}>
+                    {MUSCLE_GROUPS.filter(g => g !== main && g !== "Other").map(g => {
+                      const on = also.includes(g);
+                      return <button key={g} onClick={() => toggle(g)} style={{ padding:"4px 9px", borderRadius:999, fontSize:11, fontWeight:700, fontFamily:"inherit", cursor:"pointer", background:on ? "#0a0a0a" : "#fff", color:on ? "#fff" : "#888", border:`1px solid ${on ? "#0a0a0a" : "#e5e5e5"}` }}>{g}</button>;
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
             <div>
               <label style={{ fontSize:10, color:"#bbb", fontWeight:700, display:"block", marginBottom:4 }}>TARGET {track.label.toUpperCase()}</label>
               <input value={ex.target} onChange={e=>onUpdate({...ex, target:e.target.value})} style={inp} placeholder="e.g. 8–12" />

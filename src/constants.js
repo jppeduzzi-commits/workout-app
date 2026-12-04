@@ -40,9 +40,30 @@ export const resolveMuscleGroup = (name, stored) => {
   const inferred = inferMuscleGroup(name);
   if (stored === "Arms") {
     if (inferred === "Biceps" || inferred === "Triceps") return inferred;
-    return /tri|exten|skull|dip|pushdown|push-down|kickback|press/i.test(name || "") ? "Triceps" : "Biceps";
+    if (/\bdips?\b/i.test(name || "")) return "Chest"; // compound, filed with presses
+    return /tri|exten|skull|pushdown|push-down|kickback|press/i.test(name || "") ? "Triceps" : "Biceps";
   }
   return inferred;
+};
+// Other muscles a compound lift also works (a dip or incline press also
+// works triceps and shoulders; rows and pull-ups also work biceps). Used to
+// count what was already worked earlier in a workout. Editable per exercise
+// (slot.alsoWorks); this is the automatic guess.
+export const inferAlsoWorks = (name, main) => {
+  const n = (name || "").toLowerCase();
+  const has = re => re.test(n);
+  if (main === "Chest") {
+    if (has(/\b(fly|flye|flyes|flies|crossover|pec deck)\b/)) return ["Shoulders"];
+    if (has(/press|\bdips?\b|push[\s-]?ups?|bench/)) return ["Triceps", "Shoulders"];
+  }
+  if (main === "Shoulders" && has(/press|ohp|arnold|push press|military/)) return ["Triceps"];
+  if (main === "Back") {
+    if (has(/deadlift|rdl|good morning/)) return ["Legs"];
+    if (has(/row|pulldown|pull-down|pull down|latpull|pull[\s-]?ups?|chin[\s-]?ups?|\blat\b|muscle[\s-]?ups?/)) return ["Biceps"];
+  }
+  if (main === "Legs" && has(/deadlift|rdl|good morning/)) return ["Back"];
+  if (main === "Triceps" && has(/close grip|jm press/)) return ["Chest"];
+  return [];
 };
 export const inferMuscleGroup = name => {
   const n = (name || "").toLowerCase();

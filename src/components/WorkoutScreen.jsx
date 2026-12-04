@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { TODAY, TODAYFMT, fmtDate, parseDateStr, AUTO_LOG_HOURS, copy, inferMuscleGroup, resolveMuscleGroup } from "../constants";
+import { TODAY, TODAYFMT, fmtDate, parseDateStr, AUTO_LOG_HOURS, copy, inferMuscleGroup, resolveMuscleGroup, inferAlsoWorks } from "../constants";
 import { sumReps, bwSavedNames } from "../utils";
 import { analyzeExercise, annotateGroupPositions } from "../progress";
 import { phaseProgress, phaseLine } from "./PhasesCard";
@@ -231,21 +231,31 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
 
   // Muscle group of a catalog exercise (its own, else guessed from the name).
   const groupOf = useCallback(ex => resolveMuscleGroup(ex?.name || "", ex?.muscleGroup), []);
+  // Other muscles a lift also works: the program's setting for it, else a guess.
+  const alsoById = useMemo(() => {
+    const m = {};
+    Object.values(program || {}).forEach(day => (day?.exercises || []).forEach(x => {
+      if (x.exerciseId && Array.isArray(x.alsoWorks) && !m[x.exerciseId]) m[x.exerciseId] = x.alsoWorks;
+    }));
+    return m;
+  }, [program]);
+  const alsoOf = useCallback((ex, group) => alsoById[ex?.id] ?? inferAlsoWorks(ex?.name || "", group), [alsoById]);
   // History with each entry's muscle-group position filled in (1st chest…).
-  const annotatedCatalog = useMemo(() => annotateGroupPositions(exerciseCatalog || [], groupOf), [exerciseCatalog, groupOf]);
+  const annotatedCatalog = useMemo(() => annotateGroupPositions(exerciseCatalog || [], groupOf, alsoOf), [exerciseCatalog, groupOf, alsoOf]);
   const annotatedById = useMemo(() => Object.fromEntries(annotatedCatalog.map(e => [e.id, e])), [annotatedCatalog]);
 
   // Where each exercise sat in today's workout, in the order actually done:
   // { order, group, groupPos } — saved with its history entry.
   const workoutContext = (exList, entries) => {
-    const counts = {}, out = {};
+    const worked = {}, out = {};
     exList.forEach((ex, order) => {
       const e = entries[ex.id];
       if (!e?.sets?.some(st => st.weight || st.perf || st.weight2 || st.perf2 || st.bw || st.bw2)) return;
-      const target = catalogById[e.subExerciseId || ex.exerciseId] || { name: e.subName || ex.name, muscleGroup: e.subExerciseId ? null : ex.muscleGroup };
+      const targetId = e.subExerciseId || ex.exerciseId;
+      const target = catalogById[targetId] || { id: targetId, name: e.subName || ex.name, muscleGroup: e.subExerciseId ? null : ex.muscleGroup };
       const group = groupOf(target);
-      counts[group] = (counts[group] || 0) + 1;
-      out[ex.id] = { order, group, groupPos: counts[group] };
+      out[ex.id] = { order, group, groupPos: (worked[group] || 0) + 1 };
+      [group, ...(alsoOf(target, group) || [])].forEach(g => { worked[g] = (worked[g] || 0) + 1; });
     });
     return out;
   };
