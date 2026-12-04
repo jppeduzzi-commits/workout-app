@@ -20,6 +20,9 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   const [dupCheck, setDupCheck] = useState(null);
   const [classifyingSub, setClassifyingSub] = useState(false);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
+  // A permanent swap waiting on confirmation: { id, name }. Nothing changes
+  // until "Replace" is tapped in the sheet.
+  const [confirmSwap, setConfirmSwap] = useState(null);
   const track    = TRACK.find(t => t.key === ex.trackingType) || TRACK[0];
   const sets     = entry?.sets || makeRows(ex);
   const isSub    = entry?.isSub || false;
@@ -309,7 +312,7 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
               </div>
               <div style={{ fontSize:11, color:"#7c3aed", margin:"3px 0 8px" }}>Make it permanent? {subStreak.name} would take this spot in {dayLabel}, same sets and rep target.</div>
               <div style={{ display:"flex", gap:8 }}>
-                <button onClick={() => onMakeSubPermanent(subStreak.id, subStreak.name)} style={{ flex:1, padding:8, background:"#7c3aed", color:"#fff", border:"none", borderRadius:8, fontSize:12, fontWeight:800, fontFamily:"inherit", cursor:"pointer" }}>Make it permanent</button>
+                <button onClick={() => setConfirmSwap({ id: subStreak.id, name: subStreak.name })} style={{ flex:1, padding:8, background:"#7c3aed", color:"#fff", border:"none", borderRadius:8, fontSize:12, fontWeight:800, fontFamily:"inherit", cursor:"pointer" }}>Make it permanent…</button>
                 {!isSub && (
                   <button onClick={() => selectSub(subStreak.id, subStreak.name)} style={{ flex:1, padding:8, background:"#fff", color:"#7c3aed", border:"1.5px solid #ddd6fe", borderRadius:8, fontSize:12, fontWeight:800, fontFamily:"inherit", cursor:"pointer" }}>Just sub it today</button>
                 )}
@@ -319,7 +322,14 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
 
           {!readOnly && (
             <div style={{ marginBottom:12 }}>
-              <Toggle on={isSub} onToggle={() => onChange({...entry, sets, isSub:!isSub, subName:"", subExerciseId:null})} label="Mark as substitution" />
+              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:8 }}>
+                <Toggle on={isSub} onToggle={() => onChange({...entry, sets, isSub:!isSub, subName:"", subExerciseId:null})} label="Mark as substitution" />
+                {onMakeSubPermanent && isSub && subExerciseIdSel && subName && !classifyingSub && subExerciseIdSel !== ex.exerciseId && (
+                  <button onClick={() => setConfirmSwap({ id: subExerciseIdSel, name: subName })} style={{ padding:"4px 9px", background:"#f5f3ff", border:"1px solid #ddd6fe", borderRadius:999, color:"#6d28d9", fontSize:11, fontWeight:700, fontFamily:"inherit", cursor:"pointer", whiteSpace:"nowrap", flexShrink:0 }}>
+                    Make permanent…
+                  </button>
+                )}
+              </div>
               {isSub && (
                 <div style={{ marginTop:8 }}>
                   {hasSubOptions && (
@@ -359,11 +369,6 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
                       />
                       {classifyingSub && <div style={{ fontSize:10, color:"#2563eb", marginTop:4, fontWeight:600 }}>Checking for a match...</div>}
                     </>
-                  )}
-                  {onMakeSubPermanent && subExerciseIdSel && subName && !classifyingSub && !showSubNudge && subExerciseIdSel !== ex.exerciseId && (
-                    <button onClick={() => onMakeSubPermanent(subExerciseIdSel, subName)} style={{ display:"block", width:"100%", marginTop:8, padding:8, background:"#f5f3ff", border:"1px solid #ddd6fe", borderRadius:8, color:"#6d28d9", fontSize:11, fontWeight:700, fontFamily:"inherit", cursor:"pointer", textAlign:"left" }}>
-                      ↻ Replace {ex.name} with {subName} in {dayLabel} permanently
-                    </button>
                   )}
                 </div>
               )}
@@ -493,6 +498,23 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
           {!readOnly && (
             <textarea value={entry?.note||""} onChange={e=>onChange({...entry, sets, note:e.target.value})} placeholder="Session note..." rows={2} style={{ ...inp, resize:"none", fontFamily:"inherit", fontSize:12 }} />
           )}
+        </div>
+      )}
+
+      {confirmSwap && (
+        <div onClick={() => setConfirmSwap(null)} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", zIndex:200, display:"flex", alignItems:"flex-end" }}>
+          <div onClick={e => e.stopPropagation()} style={{ width:"100%", background:"#fff", borderRadius:"18px 18px 0 0", padding:"24px 20px 40px", fontFamily:"Barlow,sans-serif" }}>
+            <div style={{ fontSize:17, fontWeight:900, color:"#0a0a0a", marginBottom:6 }}>Replace {ex.name} permanently?</div>
+            <div style={{ fontSize:12, color:"#888", marginBottom:20, lineHeight:1.5 }}>
+              <strong>{confirmSwap.name}</strong> will take the place of <strong>{ex.name}</strong> in <strong>{dayLabel}</strong> every session from now on, with the same sets and rep target. {ex.name}'s history is kept.
+            </div>
+            <button onClick={() => { const c = confirmSwap; setConfirmSwap(null); onMakeSubPermanent(c.id, c.name); }} style={{ width:"100%", padding:13, background:"#7c3aed", color:"#fff", border:"none", borderRadius:12, fontFamily:"inherit", fontSize:14, fontWeight:800, cursor:"pointer", marginBottom:10 }}>
+              Yes, replace it
+            </button>
+            <button onClick={() => setConfirmSwap(null)} style={{ width:"100%", padding:13, background:"none", border:"1.5px solid #e8e8e8", borderRadius:12, fontFamily:"inherit", fontSize:14, fontWeight:700, color:"#888", cursor:"pointer" }}>
+              Cancel
+            </button>
+          </div>
         </div>
       )}
 
