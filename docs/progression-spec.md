@@ -140,20 +140,22 @@ Bodyweight: best reps per session, colored by level, plus best reps per level.
       and the set above; a drop set goes one level easier with no weight.
       Later: holds (planche, handstand, L-sit) as longest hold at the same
       level once time-tracked exercises are scored.
-   c. **Training phases** (new, user request): a dated phase — Gaining,
-      Maintaining, Cutting, or a **Deload phase** (a planned period, usually
-      ~1 week, with a target % of normal load; the user doesn't deload but
-      the app should support it). The phase changes how status and rate are
-      read: gaining expects up; maintaining expects small ups and downs;
-      cutting aims to hold, so a slow decline is expected and only a fast
-      one is flagged; a deload phase is expected lower and left out of
-      trends. Shown as a labeled band behind the chart. Expected-rate
-      defaults are tunable named constants, not science. Later this could be
-      set from the Stack Nutrition app.
-   d. **Rate of progression.** Least-squares slope of session scores over
-      the last 4–6 weeks as %/week (≥ 3 sessions), compared to the lift's
-      own longer-term rate and to the current phase's expectation, neutral
-      wording. Off days and tagged sessions are left out.
+   c+d. **Training phases + rate (built on `phase2-phases`).** Settings →
+      Training phases, **off by default** (nothing changes when off). Start
+      Cut / Maintain / Gain / Deload today with an optional length in weeks;
+      deload defaults to 1 week and 70% of working weight (editable). Stored
+      as `phasesOn` and `phases: [{phase, start, weeks?, pct?}]` (`none`
+      ends a phase early). A deload pauses the phase around it and hands
+      back after its length. Readings: cut → a drop to −5% is "expected",
+      not a Dip/Down; maintain → ±5% is Holding; deload sessions are
+      explained and left out of baselines; gain as usual. "Flag" = only the
+      Dip/Down badge, no pop-ups. Rate = least-squares %/week over the
+      running phase (else the last 6 weeks), ≥ 3 sessions. During a deload
+      each card shows pct × the last normal top set and RIR 3–4 / RPE 6–7
+      (bodyweight: same level, ~⅓ fewer reps). Per-phase overview in
+      Settings: workouts, average rating, each lift's first → last change
+      and %/week, lifts falling faster than 1%/week highlighted. Chart
+      shades phases. All thresholds are named constants in progress.js.
 3. Zones: tag each session's top set strength (1–5) / hypertrophy (6–15) /
    endurance (16+) and show the rate per zone.
 4. Later: readiness taps (sleep, soreness, stress 1–5) and a "what's going on?"
