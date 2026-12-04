@@ -32,16 +32,6 @@ const MUSCLE_GROUP_KEYWORDS = [
 // Matches whole words/phrases only — a raw substring check would let "ab"
 // fire inside "cable" or "table", mistagging an unrelated exercise.
 const wordBoundaryMatch = (haystack, phrase) => new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(haystack);
-// Single-leg / single-arm version of an exercise: its own name and history,
-// so one-sided sets are never compared with two-sided ones.
-// "Leg Extensions" → { id: "leg-extensions-single-leg", name: "Leg Extensions (Single Leg)" }
-export const unilateralSide = group => (group === "Legs" ? "Leg" : "Arm");
-export const unilateralVariant = (baseName, group) => {
-  const base = String(baseName || "").replace(/\s*\(single (leg|arm)\)\s*$/i, "").trim();
-  const name = `${titleCase(base)} (Single ${unilateralSide(group)})`;
-  return { id: slugify(name), name, side: unilateralSide(group) };
-};
-
 // Exercises saved before "Arms" was split into Biceps and Triceps are
 // sorted by name when read (curl → Biceps, extension/pushdown → Triceps).
 // Stored values are never rewritten.

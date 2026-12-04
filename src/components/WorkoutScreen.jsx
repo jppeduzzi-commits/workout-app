@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { TODAY, TODAYFMT, fmtDate, parseDateStr, AUTO_LOG_HOURS, copy, inferMuscleGroup, resolveMuscleGroup, inferAlsoWorks, unilateralVariant } from "../constants";
+import { TODAY, TODAYFMT, fmtDate, parseDateStr, AUTO_LOG_HOURS, copy, inferMuscleGroup, resolveMuscleGroup, inferAlsoWorks } from "../constants";
 import { sumReps, bwSavedNames } from "../utils";
 import { analyzeExercise, annotateGroupPositions } from "../progress";
 import { phaseProgress, phaseLine } from "./PhasesCard";
@@ -100,8 +100,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
         autoList.forEach((ex, index) => {
           const entry = draftEntries[ex.id];
           if (!entry?.sets?.some(st => st.weight || st.perf || st.weight2 || st.perf2 || st.bw || st.bw2)) return;
-          const targetId = targetIdFor(ex, entry);
-          ensureUniEntry(ex, entry);
+          const targetId = entry.subExerciseId || ex.exerciseId;
           if (!targetId) return;
           fbAppendExerciseLog(userName, targetId, { date: dateStr, splitId, dayKey: activeDay, exerciseIndex: index, ...(autoCtx[ex.id] || {}), sets: entry.sets, note: entry.note || null, ...ratingFields(entry, null), isSub: entry.isSub || false, subName: entry.subName || null, repCounter: entry.repCounter || false, repGoal: entry.repCounter ? (entry.repGoal || null) : null, repTotal: entry.repCounter ? sumReps(entry.sets) : null });
         });
@@ -253,32 +252,13 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
 
   // Where each exercise sat in today's workout, in the order actually done:
   // { order, group, groupPos } — saved with its history entry.
-  // Single-leg / single-arm: on for this session (card switch), else the
-  // program's setting. That version has its own history.
-  const isUnilateral = (ex, entry) => !ex.isSuperset && (entry?.unilateral ?? !!ex.unilateral);
-  const uniVariant = ex => {
-    const base = catalogById[ex.exerciseId] || ex;
-    return unilateralVariant(base.name || ex.name, groupOf(base));
-  };
-  // Which history an entry logs to: a substitute, else the one-sided
-  // version, else the exercise itself.
-  const targetIdFor = (ex, entry) => entry?.subExerciseId || (isUnilateral(ex, entry) ? uniVariant(ex).id : ex.exerciseId);
-  // Make sure the one-sided version exists in the exercise list before logging to it.
-  const ensureUniEntry = (ex, entry) => {
-    if (entry?.subExerciseId || !isUnilateral(ex, entry)) return;
-    const v = uniVariant(ex);
-    if (catalogById[v.id]?.name) return;
-    const base = catalogById[ex.exerciseId] || ex;
-    onSaveExercise?.({ id: v.id, name: v.name, trackingType: base.trackingType || ex.trackingType || "reps", exType: base.exType || ex.exType || "isolation", muscleGroup: groupOf(base), unilateral: true, createdAt: Date.now() });
-  };
-
   const workoutContext = (exList, entries) => {
     const worked = {}, out = {};
     exList.forEach((ex, order) => {
       const e = entries[ex.id];
       if (!e?.sets?.some(st => st.weight || st.perf || st.weight2 || st.perf2 || st.bw || st.bw2)) return;
-      const targetId = targetIdFor(ex, e);
-      const target = catalogById[targetId] || catalogById[ex.exerciseId] || { id: targetId, name: e.subName || ex.name, muscleGroup: e.subExerciseId ? null : ex.muscleGroup };
+      const targetId = e.subExerciseId || ex.exerciseId;
+      const target = catalogById[targetId] || { id: targetId, name: e.subName || ex.name, muscleGroup: e.subExerciseId ? null : ex.muscleGroup };
       const group = groupOf(target);
       out[ex.id] = { order, group, groupPos: (worked[group] || 0) + 1 };
       [group, ...(alsoOf(target, group) || [])].forEach(g => { worked[g] = (worked[g] || 0) + 1; });
@@ -391,9 +371,8 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       if (!entry) return;
       const hasData = entry.sets?.some(s => s.weight || s.perf || s.weight2 || s.perf2 || s.bw || s.bw2);
       if (!hasData) return;
-      const targetId = targetIdFor(ex, entry);
+      const targetId = entry.subExerciseId || ex.exerciseId;
       if (!targetId) return;
-      ensureUniEntry(ex, entry);
       const logEntry = { date, splitId, dayKey: activeDay, exerciseIndex: index, ...(ctx[ex.id] || {}), sets: entry.sets, note: entry.note || null, ...ratingFields(entry, rating), isSub: entry.isSub || false, subName: entry.subName || null, repCounter: entry.repCounter || false, repGoal: entry.repCounter ? (entry.repGoal || null) : null, repTotal: entry.repCounter ? sumReps(entry.sets) : null };
       appends.push(fbAppendExerciseLog(userName, targetId, logEntry));
       // Tally this as a real-world "frequent sub" for the original exercise,
@@ -450,9 +429,8 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       const newEntry = current[ex.id];
       const oldHasData = oldEntry?.sets?.some(s => s.weight || s.perf || s.weight2 || s.perf2 || s.bw || s.bw2);
       const newHasData = newEntry?.sets?.some(s => s.weight || s.perf || s.weight2 || s.perf2 || s.bw || s.bw2);
-      const oldTargetId = oldHasData ? targetIdFor(ex, oldEntry) : null;
-      const newTargetId = newHasData ? targetIdFor(ex, newEntry) : null;
-      if (newHasData) ensureUniEntry(ex, newEntry);
+      const oldTargetId = oldHasData ? (oldEntry.subExerciseId || ex.exerciseId) : null;
+      const newTargetId = newHasData ? (newEntry.subExerciseId || ex.exerciseId) : null;
       if (oldTargetId) {
         (removalsByExId[oldTargetId] = removalsByExId[oldTargetId] || []).push({ splitId, dayKey: activeDay, exerciseIndex: index, date: oldSession.date });
       }
@@ -566,14 +544,12 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
             subStreak={editingSession ? null : getSubStreak(ex)}
             onMakeSubPermanent={!editingSession && !ex.isSuperset && !extraExercises.some(e => e.id === ex.id) ? (id, name) => makeSubPermanent(ex, id, name) : null}
             entry={current[ex.id] || null}
-            prevEntry={isUnilateral(ex, current[ex.id]) ? getPrev(uniVariant(ex).id) : getPrev(ex.exerciseId)}
+            prevEntry={getPrev(ex.exerciseId)}
             subPrevEntry={getPrev(current[ex.id]?.subExerciseId)}
-            unilateral={isUnilateral(ex, current[ex.id])}
-            uniLabel={`Single ${uniVariant(ex).side.toLowerCase()}`}
             subSuggestions={getSubSuggestions(ex.exerciseId)}
             savedBW={getSavedBW(ex.exerciseId)}
             subSavedBW={getSavedBW(current[ex.id]?.subExerciseId)}
-            progress={(isUnilateral(ex, current[ex.id]) ? progressById[uniVariant(ex).id] : progressById[ex.exerciseId]) || null}
+            progress={progressById[ex.exerciseId] || null}
             phase={currentPhase}
             onChange={val => handleChange(ex.id, val)}
             sessions={sessions}
@@ -583,7 +559,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
             onSaveExercise={onSaveExercise}
             classifyNewExercise={classifyNewExercise}
             exerciseNameOptions={exerciseNameOptions}
-            onViewAnalysis={() => setAnalysisEx(isUnilateral(ex, current[ex.id]) ? { ...ex, exerciseId: uniVariant(ex).id, name: uniVariant(ex).name } : ex)}
+            onViewAnalysis={() => setAnalysisEx(ex)}
             isAdHoc={extraExercises.some(e => e.id === ex.id)}
             onRemove={() => handleRemoveExtra(ex.id)}
           />

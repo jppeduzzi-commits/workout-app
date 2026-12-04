@@ -24,7 +24,7 @@ function makeRows(ex, prevSets) {
   });
 }
 
-export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onChange, readOnly, sessions, onViewAnalysis, effortScale: defaultEffortScale, findExerciseCandidates, onSaveExercise, classifyNewExercise, exerciseNameOptions, isAdHoc, onRemove, subSuggestions, hideEstimates, savedBW, subSavedBW, elRef, onGripStart, isDragging, dayLabel, subStreak, onMakeSubPermanent, progress, phase, unilateral, uniLabel }) {
+export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onChange, readOnly, sessions, onViewAnalysis, effortScale: defaultEffortScale, findExerciseCandidates, onSaveExercise, classifyNewExercise, exerciseNameOptions, isAdHoc, onRemove, subSuggestions, hideEstimates, savedBW, subSavedBW, elRef, onGripStart, isDragging, dayLabel, subStreak, onMakeSubPermanent, progress, phase }) {
   const [open, setOpen] = useState(false);
   const [dupCheck, setDupCheck] = useState(null);
   const [classifyingSub, setClassifyingSub] = useState(false);
@@ -294,7 +294,6 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
               </span>
             )}
             {isSub && <Tag color="#ea580c" bg="#fff7ed">Sub</Tag>}
-            {unilateral && !isSub && <Tag color="#0e7490" bg="#ecfeff">{uniLabel}</Tag>}
             {!isSub && prevIsSub && <Tag color="#f59e0b" bg="#fffbeb">Last: sub</Tag>}
             {toppedRange && <Tag color="#2563eb" bg="#eff6ff">↑ Add weight</Tag>}
           </div>
@@ -402,14 +401,6 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
                   <button onClick={() => selectSub(subStreak.id, subStreak.name)} style={{ flex:1, padding:8, background:"#fff", color:"#7c3aed", border:"1.5px solid #ddd6fe", borderRadius:8, fontSize:12, fontWeight:800, fontFamily:"inherit", cursor:"pointer" }}>Just sub it today</button>
                 )}
               </div>
-            </div>
-          )}
-
-          {!readOnly && !ex.isSuperset && !isSub && (
-            // One-sided today? Logs to its own history (e.g. "Leg Extensions (Single Leg)").
-            <div style={{ marginBottom:10 }}>
-              <Toggle on={!!unilateral} color="#0e7490" label={`${uniLabel} — its own history`}
-                onToggle={() => onChange({ ...entry, sets, unilateral: !unilateral })} />
             </div>
           )}
 
