@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { TRACK, inp, roundTo, titleCase, slugify, inferMuscleGroup } from "../constants";
+import { bestScoreOf, statusText, STATUS_COLORS } from "../progress";
 import { parseRepRange, calcSet2Suggestion, calcNextSession, estimateSet, effortToRIR, sumReps, bwLabel, bwOf, bwEasier } from "../utils";
 import SetRow from "./SetRow";
 import BWPicker from "./BWPicker";
@@ -15,7 +16,7 @@ function makeRows(ex) {
   return Array.from({ length: ex.hasDrop ? ex.sets + 1 : ex.sets }, () => ({ ...base }));
 }
 
-export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onChange, readOnly, sessions, onViewAnalysis, effortScale: defaultEffortScale, findExerciseCandidates, onSaveExercise, classifyNewExercise, exerciseNameOptions, isAdHoc, onRemove, subSuggestions, hideEstimates, savedBW, subSavedBW, elRef, onGripStart, isDragging, dayLabel, subStreak, onMakeSubPermanent }) {
+export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onChange, readOnly, sessions, onViewAnalysis, effortScale: defaultEffortScale, findExerciseCandidates, onSaveExercise, classifyNewExercise, exerciseNameOptions, isAdHoc, onRemove, subSuggestions, hideEstimates, savedBW, subSavedBW, elRef, onGripStart, isDragging, dayLabel, subStreak, onMakeSubPermanent, progress }) {
   const [open, setOpen] = useState(false);
   const [dupCheck, setDupCheck] = useState(null);
   const [classifyingSub, setClassifyingSub] = useState(false);
@@ -122,11 +123,17 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   const effortScale = ex.effortScale || defaultEffortScale || "rir";
   const showEffort = !ex.isSuperset && (effortScale === "rir" || effortScale === "rpe");
 
-  const hasPR = !ex.isSuperset && !isSub && !prevIsSub && track.key === "reps" && prevEntry && sets.some(s => s.weight && s.perf && !s.bw) && (() => {
-    const cur  = Math.max(...sets.map(s => (parseFloat(s.weight)||0) * (parseFloat(s.perf)||0)));
-    const prev = Math.max(...(prevEntry.sets||[]).map(s => (parseFloat(s.weight)||0) * (parseFloat(s.perf)||0)));
-    return cur > prev && prev > 0;
+  // PR: today's best set vs the best set of the last session you actually
+  // did this exercise, both on the same RIR-adjusted Epley score as the
+  // progress chart (unrated sets use this exercise's own median RIR).
+  const hasPR = !ex.isSuperset && !isSub && track.key === "reps" && (() => {
+    const series = progress?.weightedSeries || [];
+    const prev = series.length ? series[series.length - 1].score : null;
+    const today = bestScoreOf(sets, { trackingType: ex.trackingType, fillRIR: progress?.fillRIR ?? 1 });
+    return !!today && prev > 0 && today.score > prev;
   })();
+  // Card status: last completed session vs the median of the 3 before it.
+  const cardStatus = !isSub ? progress?.status : null;
 
   const repRange = parseRepRange(ex.target);
   const toppedRange = !ex.isSuperset && !isSub && track.key === "reps" && repRange && sets.some(s => !s.bw && s.perf && parseFloat(s.perf) >= repRange.max);
@@ -236,6 +243,7 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
           <div style={{ display:"flex", alignItems:"center", gap:6, flexWrap:"wrap" }}>
             <span style={{ fontSize:14, fontWeight:700, color:"#0a0a0a" }}>{ex.name}</span>
             {hasPR && <Tag color="#16a34a" bg="#dcfce7">PR</Tag>}
+            {cardStatus && <Tag color={STATUS_COLORS[cardStatus.dir].color} bg={STATUS_COLORS[cardStatus.dir].bg}>{statusText(cardStatus)}</Tag>}
             {isSub && <Tag color="#ea580c" bg="#fff7ed">Sub</Tag>}
             {!isSub && prevIsSub && <Tag color="#f59e0b" bg="#fffbeb">Last: sub</Tag>}
             {toppedRange && <Tag color="#2563eb" bg="#eff6ff">↑ Add weight</Tag>}

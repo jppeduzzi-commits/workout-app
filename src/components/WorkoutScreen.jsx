@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { TODAY, TODAYFMT, fmtDate, parseDateStr, AUTO_LOG_HOURS, copy, inferMuscleGroup } from "../constants";
 import { sumReps, bwSavedNames } from "../utils";
+import { analyzeExercise } from "../progress";
 import { fbLoadSessions, fbSaveSessions, fbLoadDraft, fbSaveDraft, fbClearDraft, fbAppendExerciseLog, fbRecordSubUsage } from "../db";
 import ExerciseLogRow from "./ExerciseLogRow";
 import AnalysisScreen from "./AnalysisScreen";
@@ -204,6 +205,14 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
   const catalogById = useMemo(() => {
     const m = {};
     (exerciseCatalog || []).forEach(e => { m[e.id] = e; });
+    return m;
+  }, [exerciseCatalog]);
+
+  // Progress per exercise from its logged history (docs/progression-spec.md).
+  // Computed only from completed sessions, so it never changes mid-workout.
+  const progressById = useMemo(() => {
+    const m = {};
+    (exerciseCatalog || []).forEach(e => { if (e.log?.length) m[e.id] = analyzeExercise(e); });
     return m;
   }, [exerciseCatalog]);
 
@@ -453,6 +462,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
             subSuggestions={getSubSuggestions(ex.exerciseId)}
             savedBW={getSavedBW(ex.exerciseId)}
             subSavedBW={getSavedBW(current[ex.id]?.subExerciseId)}
+            progress={progressById[ex.exerciseId] || null}
             onChange={val => handleChange(ex.id, val)}
             sessions={sessions}
             hideEstimates={editingSession}
