@@ -367,6 +367,21 @@ export default function App() {
     await handleSaveSplit({ ...activeSplit, program: { ...activeSplit.program, [dayKey]: { ...day, exercises } } });
   };
 
+  // Makes a substitution permanent: the substitute takes over the slot
+  // (same position, sets, rep target and notes), so its own history becomes
+  // "last time". The old exercise's history stays in the catalog untouched.
+  const handleReplaceExercise = async (dayKey, slotId, sub) => {
+    if (!activeSplit) return;
+    const day = activeSplit.program[dayKey];
+    if (!day) return;
+    const cat = exerciseCatalog.find(e => e.id === sub.exerciseId);
+    const exercises = (day.exercises || []).map(ex => ex.id !== slotId ? ex : {
+      ...ex, exerciseId: sub.exerciseId, name: cat?.name || sub.name,
+      muscleGroup: cat?.muscleGroup || ex.muscleGroup,
+    });
+    await handleSaveSplit({ ...activeSplit, program: { ...activeSplit.program, [dayKey]: { ...day, exercises } } });
+  };
+
   const handleReorderDays = (newDays) => {
     if (!activeSplit) return;
     const updated = { ...activeSplit, days: newDays };
@@ -514,6 +529,7 @@ export default function App() {
           onRefreshCatalog={() => refreshCatalog(userName)}
           onAddExerciseToDay={handleAddExerciseToDay}
           onReorderDay={handleReorderDay}
+          onReplaceExercise={handleReplaceExercise}
           classifyNewExercise={classifyNewExercise}
           exerciseNameOptions={exerciseNameOptions}
         />

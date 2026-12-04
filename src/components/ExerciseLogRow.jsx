@@ -15,10 +15,11 @@ function makeRows(ex) {
   return Array.from({ length: ex.hasDrop ? ex.sets + 1 : ex.sets }, () => ({ ...base }));
 }
 
-export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onChange, readOnly, sessions, onViewAnalysis, effortScale: defaultEffortScale, findExerciseCandidates, onSaveExercise, classifyNewExercise, exerciseNameOptions, isAdHoc, onRemove, subSuggestions, hideEstimates, savedBW, subSavedBW, elRef, onGripStart, isDragging }) {
+export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onChange, readOnly, sessions, onViewAnalysis, effortScale: defaultEffortScale, findExerciseCandidates, onSaveExercise, classifyNewExercise, exerciseNameOptions, isAdHoc, onRemove, subSuggestions, hideEstimates, savedBW, subSavedBW, elRef, onGripStart, isDragging, dayLabel, subStreak, onMakeSubPermanent }) {
   const [open, setOpen] = useState(false);
   const [dupCheck, setDupCheck] = useState(null);
   const [classifyingSub, setClassifyingSub] = useState(false);
+  const [nudgeDismissed, setNudgeDismissed] = useState(false);
   const track    = TRACK.find(t => t.key === ex.trackingType) || TRACK[0];
   const sets     = entry?.sets || makeRows(ex);
   const isSub    = entry?.isSub || false;
@@ -45,6 +46,12 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   const prevSubName = effectivePrev?.subName || "";
 
   const viaSplit = effectivePrev?._viaSplit || null;
+
+  // Swapped for the same exercise 2+ sessions running → offer to make it
+  // permanent. Stays hidden if today is subbed for something else.
+  const showSubNudge = !readOnly && !!onMakeSubPermanent && !nudgeDismissed && subStreak?.count >= 2
+    && (!isSub || subExerciseIdSel === subStreak.id);
+  const subTimesText = subStreak ? `the last ${subStreak.count} sessions${subStreak.total > subStreak.count ? ` (${subStreak.total} times in all)` : ""}` : "";
 
   // Names you've given bodyweight versions of this exercise before
   // ({a, b} — b is superset exercise B).
@@ -238,7 +245,10 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
           {isAdHoc && onRemove && !readOnly && (
             <button onClick={e => { e.stopPropagation(); onRemove(); }} style={{ display:"block", fontSize:10, color:"#dc2626", background:"none", border:"none", padding:0, marginTop:4, fontWeight:700, cursor:"pointer" }}>✕ Remove</button>
           )}
-          {prevIsSub && prevSubName && !open && (
+          {showSubNudge && !open && (
+            <div style={{ fontSize:10, color:"#7c3aed", marginTop:3, fontWeight:700 }}>↻ You've done {subStreak.name} instead {subTimesText} — make it permanent?</div>
+          )}
+          {!showSubNudge && prevIsSub && prevSubName && !open && (
             <div style={{ fontSize:10, color:"#f59e0b", marginTop:3, fontWeight:600 }}>↻ Last session: {prevSubName}</div>
           )}
           {!prevIsSub && viaSplit && !open && (
@@ -289,6 +299,24 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
             </div>
           )}
 
+          {showSubNudge && (
+            <div style={{ background:"#f5f3ff", border:"1px solid #ddd6fe", borderRadius:8, padding:"10px 12px", marginBottom:12 }}>
+              <div style={{ display:"flex", justifyContent:"space-between", gap:8 }}>
+                <div style={{ fontSize:12, fontWeight:800, color:"#5b21b6", lineHeight:1.4 }}>
+                  You've done {subStreak.name} instead of {ex.name} {subTimesText}
+                </div>
+                <button onClick={() => setNudgeDismissed(true)} aria-label="Not now" style={{ background:"none", border:"none", color:"#a78bfa", fontSize:14, cursor:"pointer", padding:0, flexShrink:0, alignSelf:"flex-start" }}>✕</button>
+              </div>
+              <div style={{ fontSize:11, color:"#7c3aed", margin:"3px 0 8px" }}>Make it permanent? {subStreak.name} would take this spot in {dayLabel}, same sets and rep target.</div>
+              <div style={{ display:"flex", gap:8 }}>
+                <button onClick={() => onMakeSubPermanent(subStreak.id, subStreak.name)} style={{ flex:1, padding:8, background:"#7c3aed", color:"#fff", border:"none", borderRadius:8, fontSize:12, fontWeight:800, fontFamily:"inherit", cursor:"pointer" }}>Make it permanent</button>
+                {!isSub && (
+                  <button onClick={() => selectSub(subStreak.id, subStreak.name)} style={{ flex:1, padding:8, background:"#fff", color:"#7c3aed", border:"1.5px solid #ddd6fe", borderRadius:8, fontSize:12, fontWeight:800, fontFamily:"inherit", cursor:"pointer" }}>Just sub it today</button>
+                )}
+              </div>
+            </div>
+          )}
+
           {!readOnly && (
             <div style={{ marginBottom:12 }}>
               <Toggle on={isSub} onToggle={() => onChange({...entry, sets, isSub:!isSub, subName:"", subExerciseId:null})} label="Mark as substitution" />
@@ -331,6 +359,11 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
                       />
                       {classifyingSub && <div style={{ fontSize:10, color:"#2563eb", marginTop:4, fontWeight:600 }}>Checking for a match...</div>}
                     </>
+                  )}
+                  {onMakeSubPermanent && subExerciseIdSel && subName && !classifyingSub && !showSubNudge && subExerciseIdSel !== ex.exerciseId && (
+                    <button onClick={() => onMakeSubPermanent(subExerciseIdSel, subName)} style={{ display:"block", width:"100%", marginTop:8, padding:8, background:"#f5f3ff", border:"1px solid #ddd6fe", borderRadius:8, color:"#6d28d9", fontSize:11, fontWeight:700, fontFamily:"inherit", cursor:"pointer", textAlign:"left" }}>
+                      ↻ Replace {ex.name} with {subName} in {dayLabel} permanently
+                    </button>
                   )}
                 </div>
               )}

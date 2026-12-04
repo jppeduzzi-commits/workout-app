@@ -6,7 +6,7 @@ import ExerciseLogRow from "./ExerciseLogRow";
 import AnalysisScreen from "./AnalysisScreen";
 import AddModal from "./AddModal";
 
-export default function WorkoutScreen({ userName, splitId, program, days, onBack, initDay, effortScale, autoLog, exerciseCatalog, splits, findExerciseCandidates, onSaveExercise, onCorrectExerciseLog, onRefreshCatalog, onAddExerciseToDay, onReorderDay, classifyNewExercise, exerciseNameOptions }) {
+export default function WorkoutScreen({ userName, splitId, program, days, onBack, initDay, effortScale, autoLog, exerciseCatalog, splits, findExerciseCandidates, onSaveExercise, onCorrectExerciseLog, onRefreshCatalog, onAddExerciseToDay, onReorderDay, onReplaceExercise, classifyNewExercise, exerciseNameOptions }) {
   const [activeDay, setActiveDay] = useState(initDay);
   const [sessions, setSessions] = useState([]);
   const [current, setCurrent] = useState({});
@@ -215,7 +215,11 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     const latest = [...log].sort((a, b) => (parseDateStr(b.date)?.getTime() || 0) - (parseDateStr(a.date)?.getTime() || 0))[0];
     const fromOtherSplit = latest.splitId && latest.splitId !== splitId;
     const viaSplit = fromOtherSplit ? (splits || []).find(s => s.id === latest.splitId)?.name || null : null;
-    return { sets: latest.sets, note: latest.note, isSub: latest.isSub, subName: latest.subName, repCounter: latest.repCounter, repGoal: latest.repGoal, repTotal: latest.repTotal, _viaSplit: viaSplit };
+    // An entry logged as a sub *for* some other exercise still holds this
+    // exercise's own numbers — only flag it when the sub was something else.
+    const ownName = (catalogById[exerciseId]?.name || "").toLowerCase();
+    const isSub = !!latest.isSub && (latest.subName || "").toLowerCase() !== ownName;
+    return { sets: latest.sets, note: latest.note, isSub, subName: latest.subName, repCounter: latest.repCounter, repGoal: latest.repGoal, repTotal: latest.repTotal, _viaSplit: viaSplit };
   };
 
   // Names you've given bodyweight versions of an exercise, most recent
@@ -224,6 +228,34 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     if (!exerciseId) return { a: [], b: [] };
     const log = [...(catalogById[exerciseId]?.log || [])].sort((a, b) => (parseDateStr(b.date)?.getTime() || 0) - (parseDateStr(a.date)?.getTime() || 0));
     return { a: bwSavedNames(log), b: bwSavedNames(log, "2") };
+  };
+
+  // How many sessions in a row (most recent first) this slot was swapped for
+  // the same substitute — skipping sessions it wasn't logged in at all — plus
+  // the all-time count of that swap. Drives the "make it permanent?" nudge.
+  const getSubStreak = (ex) => {
+    let sub = null, count = 0;
+    for (let i = sessions.length - 1; i >= 0; i--) {
+      const e = sessions[i]?.entries?.[ex.id];
+      if (!e?.sets?.some(st => st.weight || st.perf || st.bw)) continue;
+      if (!e.isSub || !e.subExerciseId || e.subExerciseId === ex.exerciseId) break;
+      if (sub && e.subExerciseId !== sub.id) break;
+      if (!sub) sub = { id: e.subExerciseId, name: catalogById[e.subExerciseId]?.name || e.subName };
+      count++;
+    }
+    if (!sub) return null;
+    const total = Math.max(count, catalogById[ex.exerciseId]?.subCounts?.[sub.id] || 0);
+    return { ...sub, count, total };
+  };
+
+  const makeSubPermanent = async (ex, subId, subName) => {
+    if (!subId || !onReplaceExercise) return;
+    await onReplaceExercise(activeDay, ex.id, { exerciseId: subId, name: subName });
+    // Today's entry is no longer a substitution — it's the exercise itself.
+    const entry = current[ex.id];
+    if (entry?.isSub) handleChange(ex.id, { ...entry, isSub: false, subName: "", subExerciseId: null });
+    setAutoLoggedMsg(`✓ ${subName} replaces ${ex.name} in ${curDay?.label || activeDay}`);
+    setTimeout(() => setAutoLoggedMsg(""), 5000);
   };
 
   // Substitution suggestions for one exercise: your own most-used subs for
@@ -412,6 +444,9 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
             elRef={el => { cardRefs.current[ex.id] = el; }}
             onGripStart={id => setDragId(id)}
             isDragging={dragId === ex.id}
+            dayLabel={curDay?.label || activeDay}
+            subStreak={editingSession ? null : getSubStreak(ex)}
+            onMakeSubPermanent={!editingSession && !ex.isSuperset && !extraExercises.some(e => e.id === ex.id) ? (id, name) => makeSubPermanent(ex, id, name) : null}
             entry={current[ex.id] || null}
             prevEntry={getPrev(ex.exerciseId)}
             subPrevEntry={getPrev(current[ex.id]?.subExerciseId)}
