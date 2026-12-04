@@ -1,6 +1,6 @@
 # Progression tracking — spec
 
-Status: **Phase 1 approved** (2026-12-03). Phases 2+ are planned, not built.
+Status: **Phase 1 built** on branch `progression-phase1` (2026-12-03), awaiting review. Phases 2+ are planned, not built.
 
 Goal: show whether each exercise is getting stronger, holding, or declining,
 and (later) the rate of progression. A guideline for one person to interpret,
