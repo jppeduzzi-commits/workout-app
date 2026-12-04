@@ -153,6 +153,21 @@ Bodyweight: best reps per session, colored by level, plus best reps per level.
       Settings: workouts, average rating, each lift's first → last change
       and %/week, lifts falling faster than 1%/week highlighted. Chart
       shades phases. All thresholds are named constants in progress.js.
+3a. **Workout context (built on `phase3-context`, user decisions 2026-12-04).**
+   One shared history per exercise mixes splits, days and positions, so
+   comparisons are like-for-like by **muscle-group position**: the 1st, 2nd,
+   3rd… exercise for that muscle group in that workout (not overall order —
+   an upper day mixes groups). Status compares only with sessions at the
+   same position; with fewer than 3 it reads "Building baseline n/3" (new
+   split or new order). New log entries store `order` (as actually done,
+   session reorders included), `group`, `groupPos`; older entries get them
+   worked out from program order (`annotateGroupPositions`, computed only).
+   Lifts done on 2+ days of the split are noted; each compared session shows
+   its day. Phases still only change how a drop is read; a note shows when
+   the sessions compared with were in another phase. Rejected: matching by
+   phase (cuts can be years apart), backdated phases.
+   Known limit: muscle groups come from the exercise list, where "Arms"
+   covers biceps and triceps together — splitting it would sharpen this.
 3. Zones: tag each session's top set strength (1–5) / hypertrophy (6–15) /
    endurance (16+) and show the rate per zone.
 4. Later: readiness taps (sleep, soreness, stress 1–5) and a "what's going on?"
