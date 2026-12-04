@@ -225,6 +225,44 @@ const withBody = (x, bodyLbs, fillRIR) => {
   return { ...x, kind: "weighted", bodyLbs, added, weight: load, rir, estimated, effReps, zone: zoneOf(effReps), score: epley(load, x.reps, rir) };
 };
 
+// ── Workout context ─────────────────────────────────────────────────────────
+// Where a lift sat in its workout, by muscle group: the 1st, 2nd, 3rd…
+// exercise for that muscle group in that session. Comparisons use it, so a
+// "2nd chest exercise" is only compared with other 2nd-chest sessions.
+// New entries store { order, group, groupPos } when logged; older ones are
+// worked out here from the other exercises logged in the same workout
+// (same split, day and date), ordered by program position. Returns a copy
+// of the catalog with groupPos filled in; stored values are never changed.
+// groupOf(exercise) → muscle group name.
+export function annotateGroupPositions(catalog, groupOf) {
+  const byWorkout = new Map();
+  (catalog || []).forEach(ex => (ex.log || []).forEach((le, i) => {
+    if (!le.splitId || !le.dayKey || !le.date) return;
+    const k = `${le.splitId}|${le.dayKey}|${le.date}`;
+    if (!byWorkout.has(k)) byWorkout.set(k, []);
+    byWorkout.get(k).push({ exId: ex.id, i, order: le.order ?? le.exerciseIndex ?? 999, group: le.group || groupOf(ex) });
+  }));
+  const pos = new Map();
+  byWorkout.forEach(list => {
+    const counts = {};
+    list.sort((a, b) => a.order - b.order).forEach(m => {
+      counts[m.group] = (counts[m.group] || 0) + 1;
+      pos.set(`${m.exId}|${m.i}`, { group: m.group, groupPos: counts[m.group] });
+    });
+  });
+  return (catalog || []).map(ex => ({
+    ...ex,
+    log: (ex.log || []).map((le, i) => {
+      if (le.groupPos) return le;
+      const p = pos.get(`${ex.id}|${i}`);
+      return p ? { ...le, group: le.group || p.group, groupPos: p.groupPos } : le;
+    }),
+  }));
+}
+
+export const ordinal = n => `${n}${["th", "st", "nd", "rd"][(n % 100 > 10 && n % 100 < 14) ? 0 : Math.min(n % 10, 4) % 4] || "th"}`;
+export const positionText = (groupPos, group) => groupPos && group ? `${ordinal(groupPos)} ${group.toLowerCase()} exercise` : null;
+
 export function analyzeExercise(exercise, { bodyweights, phases } = {}) {
   const name = exercise?.name || "";
   const trackingType = exercise?.trackingType || "reps";
@@ -250,9 +288,12 @@ export function analyzeExercise(exercise, { bodyweights, phases } = {}) {
     if (isForeignSub(entry, name)) { excludedSubs.push({ date: entry.date, subName: entry.subName }); return; }
     const t = parseDate(entry.date);
     if (t === null) return;
-    if (!byDate.has(entry.date)) byDate.set(entry.date, { date: entry.date, t, entries: 0, sets: [], notes: [], rating: null });
+    if (!byDate.has(entry.date)) byDate.set(entry.date, { date: entry.date, t, entries: 0, sets: [], notes: [], rating: null, groupPos: null, group: null, dayKey: null, splitId: null });
     const sess = byDate.get(entry.date);
     sess.entries++;
+    // Workout context (first entry of the date wins).
+    if (sess.groupPos === null && entry.groupPos) { sess.groupPos = entry.groupPos; sess.group = entry.group || null; }
+    if (!sess.dayKey) { sess.dayKey = entry.dayKey || null; sess.splitId = entry.splitId || null; }
     // Session notes are only displayed (e.g. "form change for left elbow"),
     // never interpreted.
     // This exercise's own rating wins over the workout's; if one date has
@@ -286,6 +327,7 @@ export function analyzeExercise(exercise, { bodyweights, phases } = {}) {
     return {
       date: sess.date, t: sess.t, mergedEntries: sess.entries, notes: sess.notes, rating: sess.rating,
       phase: phaseAt(phases, sess.t)?.phase || null,
+      groupPos: sess.groupPos, group: sess.group, dayKey: sess.dayKey, splitId: sess.splitId,
       top, score: top ? top.score : null,
       bwTop, bwLevels: levels,
       estimated: sess.sets.filter(x => x.estimated),
@@ -294,9 +336,9 @@ export function analyzeExercise(exercise, { bodyweights, phases } = {}) {
     };
   });
 
-  const weightedSeries = sessions.filter(s => s.top).map(s => ({ date: s.date, t: s.t, score: s.score, top: s.top, notes: s.notes, rating: s.rating, phase: s.phase }));
+  const weightedSeries = sessions.filter(s => s.top).map(s => ({ date: s.date, t: s.t, score: s.score, top: s.top, notes: s.notes, rating: s.rating, phase: s.phase, groupPos: s.groupPos, group: s.group, dayKey: s.dayKey, splitId: s.splitId }));
   addRolling(weightedSeries);
-  const bodyweightSeries = sessions.filter(s => s.bwTop).map(s => ({ date: s.date, t: s.t, reps: s.bwTop.reps, top: s.bwTop, levels: s.bwLevels, notes: s.notes, rating: s.rating, phase: s.phase }));
+  const bodyweightSeries = sessions.filter(s => s.bwTop).map(s => ({ date: s.date, t: s.t, reps: s.bwTop.reps, top: s.bwTop, levels: s.bwLevels, notes: s.notes, rating: s.rating, phase: s.phase, groupPos: s.groupPos, group: s.group, dayKey: s.dayKey, splitId: s.splitId }));
 
   const bwBestByLevel = {};
   bodyweightSeries.forEach(s => Object.values(s.levels).forEach(x => {
@@ -318,7 +360,7 @@ export function analyzeExercise(exercise, { bodyweights, phases } = {}) {
       const bodyLbs = bodyweightAt(bodyweights, sess.t);
       const cands = sess.sets.filter(x => x.kind === "weighted" || x.kind === "bodyweight").map(x => withBody(x, bodyLbs, fillRIR));
       const top = cands.reduce((b, x) => (!b || x.score > b.score ? x : b), null);
-      return top && { date: sess.date, t: sess.t, score: top.score, top, notes: sess.notes, rating: sess.rating, phase: sess.phase };
+      return top && { date: sess.date, t: sess.t, score: top.score, top, notes: sess.notes, rating: sess.rating, phase: sess.phase, groupPos: sess.groupPos, group: sess.group, dayKey: sess.dayKey, splitId: sess.splitId };
     }).filter(Boolean);
     addRolling(combinedSeries);
     return withPhase({
@@ -338,7 +380,7 @@ export function analyzeExercise(exercise, { bodyweights, phases } = {}) {
 // the rate (%/week): over the running phase, else the last RATE_WINDOW_WEEKS.
 function withPhase(a, phases) {
   const st = a.status;
-  if (st && st.latestPoint) {
+  if (st && st.latestPoint && st.dir !== "building") {
     const ph = st.latestPoint.phase;
     const change = st.kind === "weighted" ? st.pct : (st.base > 0 ? st.diff / st.base : 0);
     if (ph === "cut" && (st.dir === "dip" || st.dir === "down") && change >= -CUT_EXPECTED_DROP) a.status = { ...st, dir: "expected", phaseNote: "cutting" };
@@ -357,6 +399,13 @@ function withPhase(a, phases) {
   }
   pts = pts.filter(p => p.t >= since && !isExplained(p));
   a.rate = weeklyRate(pts, valueOf);
+  // Done on more than one day of the current split (recent sessions only).
+  const last = a.sessions[a.sessions.length - 1];
+  if (last?.splitId) {
+    const recent = a.sessions.filter(x => x.splitId === last.splitId && x.t >= now - 8 * 7 * DAY_MS);
+    const days = [...new Set(recent.map(x => x.dayKey).filter(Boolean))];
+    a.days = days.length > 1 ? days : null;
+  }
   if (a.rate) a.rate.during = running && running.phase !== "deload" ? running.phase : null;
   return a;
 }
@@ -451,8 +500,13 @@ const isExplained = p => (p.rating !== null && p.rating !== undefined && p.ratin
 function statusFrom(points, valueOf, band, ratio) {
   if (!points.length) return null;
   const latest = points[points.length - 1];
-  const clean = points.slice(0, -1).filter(p => !isExplained(p));
-  if (clean.length < MIN_SESSIONS) return null;
+  const anyClean = points.slice(0, -1).filter(p => !isExplained(p));
+  if (anyClean.length < MIN_SESSIONS) return null;
+  // Compare only with sessions at the same muscle-group position (1st chest
+  // vs 1st chest). Not enough of those yet → building a baseline.
+  const samePos = p => !latest.groupPos || !p.groupPos || p.groupPos === latest.groupPos;
+  const clean = anyClean.filter(samePos);
+  if (clean.length < MIN_SESSIONS) return { dir: "building", count: clean.length, change: 0, base: null, latest, baseline: clean, confirmedBy: null };
   const change = (p, base) => (ratio ? valueOf(p) / base - 1 : valueOf(p) - base);
   const baseline = clean.slice(-STATUS_LOOKBACK);
   const base = median(baseline.map(valueOf));
@@ -472,14 +526,23 @@ function statusFrom(points, valueOf, band, ratio) {
   return { dir, change: c, base, latest, baseline, confirmedBy };
 }
 
+// What the comparison is based on: the latest session's muscle-group
+// position, how many matching sessions exist (for "building"), and whether
+// the sessions compared with were in a different phase.
+function contextOf(r) {
+  const pos = positionText(r.latest.groupPos, r.latest.group);
+  const otherPhases = [...new Set(r.baseline.map(p => p.phase).filter(ph => ph && ph !== r.latest.phase))];
+  return { position: pos, buildingCount: r.dir === "building" ? r.count : null, baselinePhases: otherPhases, latestPhase: r.latest.phase || null };
+}
+
 // Latest completed session vs the median of the previous STATUS_LOOKBACK.
 export function weightedStatus(series) {
   const r = statusFrom(series, p => p.score, STATUS_BAND, true);
   if (!r) return null;
   // The exact sessions behind the status, for the "show me the numbers" view.
-  const point = p => ({ date: p.date, value: p.score, set: p.top, notes: p.notes || [], rating: p.rating ?? null, phase: p.phase || null });
+  const point = p => ({ date: p.date, value: p.score, set: p.top, notes: p.notes || [], rating: p.rating ?? null, phase: p.phase || null, groupPos: p.groupPos || null, group: p.group || null, dayKey: p.dayKey || null });
   return {
-    kind: "weighted", dir: r.dir, pct: r.change, latest: r.latest.score, base: r.base, date: r.latest.date,
+    ...contextOf(r), kind: "weighted", dir: r.dir, pct: r.change, latest: r.latest.score, base: r.base, date: r.latest.date,
     latestPoint: point(r.latest), basePoints: r.baseline.map(point),
     confirmedBy: r.confirmedBy ? point(r.confirmedBy) : null,
   };
@@ -495,9 +558,9 @@ export function bodyweightStatus(series) {
   const atLevel = series.filter(s => s.levels[level]);
   const r = statusFrom(atLevel, s => s.levels[level].reps, BW_STATUS_REPS - 1e-9, false);
   if (!r) return null;
-  const point = s => ({ date: s.date, value: s.levels[level].reps, set: s.levels[level], notes: s.notes || [], rating: s.rating ?? null, phase: s.phase || null });
+  const point = s => ({ date: s.date, value: s.levels[level].reps, set: s.levels[level], notes: s.notes || [], rating: s.rating ?? null, phase: s.phase || null, groupPos: s.groupPos || null, group: s.group || null, dayKey: s.dayKey || null });
   return {
-    kind: "bodyweight", dir: r.dir, diff: r.change, level, latest: r.latest.levels[level].reps, base: r.base, date: r.latest.date,
+    ...contextOf(r), kind: "bodyweight", dir: r.dir, diff: r.change, level, latest: r.latest.levels[level].reps, base: r.base, date: r.latest.date,
     latestPoint: point(r.latest), basePoints: r.baseline.map(point),
     confirmedBy: r.confirmedBy ? point(r.confirmedBy) : null,
   };
@@ -525,6 +588,7 @@ export const loadText = set => set.bodyLbs
 // Short text for a status, shared by the card and Performance Analysis.
 export const statusText = s => {
   if (!s) return null;
+  if (s.dir === "building") return `Building baseline ${s.buildingCount}/${MIN_SESSIONS}`;
   const word = { up: "Stronger", hold: "Holding", dip: "Dip", down: "Down", expected: "Expected while cutting",
     explained: s.latestPoint?.phase === "deload" && !(s.latestPoint?.rating <= EXPLAINED_MAX_RATING) ? "Deload" : `Low · rated ${s.latestPoint?.rating}/5` }[s.dir];
   const arrow = { up: "↑", hold: "→", dip: "↘", down: "↓", explained: "↘", expected: "↘" }[s.dir];
@@ -541,5 +605,6 @@ export const STATUS_COLORS = {
   dip:  { color: "#6b6b66", bg: "#f1f1ef" },   // muted: one low session, not a trend
   explained: { color: "#6b6b66", bg: "#f1f1ef" }, // low, but you rated it a rough one (or a deload)
   expected:  { color: "#6b6b66", bg: "#f1f1ef" }, // a small drop while cutting
+  building:  { color: "#6b6b66", bg: "#f1f1ef" }, // new position/split: not enough matching sessions yet
   down: { color: "#b91c1c", bg: "#fee2e2" },
 };

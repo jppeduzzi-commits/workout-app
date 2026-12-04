@@ -15,6 +15,7 @@ import path from "node:path";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = await readFile(path.join(here, "../src/progress.js"), "utf8");
 const P = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
+const C = await import("data:text/javascript;base64," + Buffer.from(await readFile(path.join(here, "../src/constants.js"), "utf8")).toString("base64"));
 
 const args = process.argv.slice(2);
 const name = args.find(a => !a.startsWith("--") && !["--top", "--only", "--bodyweight"].includes(args[args.indexOf(a) - 1]));
@@ -52,9 +53,10 @@ const pct = p => `${p >= 0 ? "+" : ""}${(p * 100).toFixed(1)}%`;
 const setStr = x => `${x.bodyLbs ? `BW${x.bodyLbs}+${x.added}` : x.weight}×${x.reps} @${x.rir}${x.estimated ? "(est)" : ""}`;
 const statusStr = s => {
   if (!s) return "no status (needs ≥" + (P.MIN_SESSIONS + 1) + " sessions)";
+  if (s.dir === "building") return `building a baseline: ${s.buildingCount} of ${P.MIN_SESSIONS} earlier sessions as ${s.position}`;
   const arrow = { up: "↑ Stronger", hold: "→ Holding", dip: "↘ Dip (one session, unconfirmed)", down: "↓ Down (confirmed: 2 sessions)", explained: "↘ Low but rated 1–2 (explained, not a Dip/Down)" }[s.dir];
   return s.kind === "weighted"
-    ? `${arrow} ${pct(s.pct)}  (latest ${f1(s.latest)} vs median of previous ${P.STATUS_LOOKBACK}: ${f1(s.base)})`
+    ? `${arrow} ${pct(s.pct)}  (latest ${f1(s.latest)} vs median of previous ${P.STATUS_LOOKBACK}${s.position ? ` as ${s.position}` : ""}: ${f1(s.base)})`
     : `${arrow} ${s.diff >= 0 ? "+" : ""}${s.diff} reps at level "${s.level}"  (latest ${s.latest} vs median ${s.base})`;
 };
 
@@ -63,7 +65,9 @@ const metaRes = await fetch(`${BASE}/programs/${encodeURIComponent(canon(name))}
 const meta = metaRes.ok ? Object.fromEntries(Object.entries((await metaRes.json()).fields || {}).map(([a, b]) => [a, val(b)])) : {};
 const bodyweights = opt("--bodyweight") ? [{ date: "1/1/20", lbs: Number(opt("--bodyweight")) }] : (meta.bodyweights || []);
 console.log(`Body weight: ${bodyweights.length ? bodyweights.map(b => `${b.lbs} (${b.date})`).join(", ") + (opt("--bodyweight") ? " [preview only, not saved]" : "") : "none saved"}`);
-const analyzed = exercises
+// Same muscle-group positions the app works out (1st chest, 2nd chest…).
+const annotated = P.annotateGroupPositions(exercises.map(e => ({ ...e, id: e.id || e._id })), ex => ex.muscleGroup || C.inferMuscleGroup(ex.name));
+const analyzed = annotated
   .filter(e => (e.log || []).length)
   .map(e => ({ e, a: P.analyzeExercise(e, { bodyweights }) }))
   .sort((x, y) => y.a.sessions.length - x.a.sessions.length);
@@ -81,11 +85,12 @@ for (const { e, a } of picked) {
     console.log(`NOT SCORED (type "${a.trackingType}"): history only. Best measured value per session: ${a.measureSeries.map(m => `${m.date} ${m.best ?? "—"}${m.unread.length ? ` [unread ${JSON.stringify(m.unread)}]` : ""}`).join(", ")}`);
     continue;
   }
+  if (a.days) console.log(`DONE ON: ${a.days.join(", ")}`);
   console.log(`STATUS: ${a.addedLoad && !a.status ? "no status — weighted sets are added load (needs a bodyweight setting)" : statusStr(a.status)}${a.addedLoad ? "  [added-load exercise]" : ""}`);
   if (a.weightedSeries.length) {
     console.log("  Weighted   date       top set            effR  zone                            score  rolling");
     a.weightedSeries.forEach(p => console.log(
-      `             ${p.date.padEnd(9)}  ${setStr(p.top).padEnd(17)}  ${String(p.top.effReps).padStart(4)}  ${P.ZONE_LABELS[p.top.zone].padEnd(30)}  ${f1(p.score).padStart(6)}  ${f1(p.rolling).padStart(6)}${p.rating ? `  rated ${p.rating}/5` : ""}`));
+      `             ${p.date.padEnd(9)}  ${setStr(p.top).padEnd(17)}  ${String(p.top.effReps).padStart(4)}  ${P.ZONE_LABELS[p.top.zone].padEnd(30)}  ${f1(p.score).padStart(6)}  ${f1(p.rolling).padStart(6)}${p.rating ? `  rated ${p.rating}/5` : ""}  ${p.dayKey || ""} ${P.positionText(p.groupPos, p.group) || ""}`));
   }
   if (a.bodyweightSeries.length) {
     console.log("  Bodyweight date       best reps (level)");
