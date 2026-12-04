@@ -98,14 +98,31 @@ Bodyweight: best reps per session, colored by level, plus best reps per level.
 1. **Phase 1 (approved):** `src/progress.js`, `ProgressChart.jsx`, card status,
    Analysis chart, PR tag on the Epley score, read-only check script
    (`scripts/check-progress.mjs`).
-2. Bodyweight setting: one optional body weight (with date) so added-load
-   sets can score body + added weight; then weighted pull-ups/dips get a
-   status again.
-   Rate of progression: least-squares slope of score vs date over the last 4–6
-   weeks as %/week (≥ 3 sessions), compared to the lift's own longer-term rate
-   ("faster / slower than your usual", neutral wording). Deload tag per session
-   (new optional field on new sessions/log entries only) so deloads don't read
-   as declines.
+2. **Phase 2 (approved order, 2026-12-03):**
+   a. **Session tags + note suggestions.** One-tap tags on a session or one
+      exercise: Pain/tender (+ body part), Form change, Holding back, Bad
+      sleep, Stress, Fatigue, Different machine, **Off day** (the user's word
+      — not "deload"; an off day is one session or one lift eased off).
+      Tags are suggested from the note text and confirmed with one tap; old
+      notes can get suggested tags for review. Tagged low sessions are
+      explained, not counted as Dip/Down; body-part tags show as a reminder
+      on the next session. New optional fields only; notes stay as written.
+   b. **Bodyweight setting.** One dated body-weight value in Settings, so
+      added-load lifts score body + added weight and get a status again.
+   c. **Training phases** (new, user request): a dated phase — Gaining,
+      Maintaining, Cutting, or a **Deload phase** (a planned period, usually
+      ~1 week, with a target % of normal load; the user doesn't deload but
+      the app should support it). The phase changes how status and rate are
+      read: gaining expects up; maintaining expects small ups and downs;
+      cutting aims to hold, so a slow decline is expected and only a fast
+      one is flagged; a deload phase is expected lower and left out of
+      trends. Shown as a labeled band behind the chart. Expected-rate
+      defaults are tunable named constants, not science. Later this could be
+      set from the Stack Nutrition app.
+   d. **Rate of progression.** Least-squares slope of session scores over
+      the last 4–6 weeks as %/week (≥ 3 sessions), compared to the lift's
+      own longer-term rate and to the current phase's expectation, neutral
+      wording. Off days and tagged sessions are left out.
 3. Zones: tag each session's top set strength (1–5) / hypertrophy (6–15) /
    endurance (16+) and show the rate per zone.
 4. Later: readiness taps (sleep, soreness, stress 1–5) and a "what's going on?"
@@ -153,5 +170,16 @@ explanation (tap the badge). Display only — notes aren't interpreted.
 
 ## Separate tasks (not this feature)
 
-- Firestore rules are `allow read, write: if true`. Move rules into the repo
-  under review and restrict access per user. Planned after Phase 1.
+- **Firestore rules** are `allow read, write: if true`, and other people
+  already use the app. Staged so nobody is locked out:
+  1. App change: wait for the anonymous sign-in before any Firestore read or
+     write (today a returning user's data starts loading before sign-in
+     finishes). Ship it and give devices a few days to update.
+  2. Rules (in `firestore.rules`, reviewed): require signed-in access, allow
+     only the known collections, legacy `sessions/drafts/settings`
+     read-only. A speed bump only — anyone can sign in anonymously.
+  3. Real per-user protection: tie each name to the devices/accounts allowed
+     to use it (sign-in method to be chosen), then rules restrict
+     `programs/{name}` to its owner, with a narrow path for push-to-friend
+     and shared splits. `scripts/check-progress.mjs` will need a sign-in
+     token after step 2.
