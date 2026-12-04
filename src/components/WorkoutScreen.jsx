@@ -9,6 +9,12 @@ import ExerciseLogRow from "./ExerciseLogRow";
 import AnalysisScreen from "./AnalysisScreen";
 import AddModal from "./AddModal";
 
+// History newest first. Several sessions can share a date (logged twice in a
+// day): the one logged later — later in the log — counts as newer.
+const newestFirst = log => (log || []).map((e, i) => ({ e, i }))
+  .sort((a, b) => ((parseDateStr(b.e.date)?.getTime() || 0) - (parseDateStr(a.e.date)?.getTime() || 0)) || (b.i - a.i))
+  .map(x => x.e);
+
 export default function WorkoutScreen({ userName, splitId, program, days, onBack, initDay, effortScale, autoLog, exerciseCatalog, splits, findExerciseCandidates, onSaveExercise, onCorrectExerciseLog, onRefreshCatalog, onAddExerciseToDay, onReorderDay, onReplaceExercise, bodyweights, phases, classifyNewExercise, exerciseNameOptions }) {
   const [activeDay, setActiveDay] = useState(initDay);
   const [sessions, setSessions] = useState([]);
@@ -280,7 +286,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     if (!exerciseId) return null;
     const log = catalogById[exerciseId]?.log || [];
     if (log.length === 0) return null;
-    const latest = [...log].sort((a, b) => (parseDateStr(b.date)?.getTime() || 0) - (parseDateStr(a.date)?.getTime() || 0))[0];
+    const latest = newestFirst(log)[0];
     const fromOtherSplit = latest.splitId && latest.splitId !== splitId;
     const viaSplit = fromOtherSplit ? (splits || []).find(s => s.id === latest.splitId)?.name || null : null;
     // An entry logged as a sub *for* some other exercise still holds this
@@ -294,7 +300,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
   // first (b = superset exercise B).
   const getSavedBW = (exerciseId) => {
     if (!exerciseId) return { a: [], b: [] };
-    const log = [...(catalogById[exerciseId]?.log || [])].sort((a, b) => (parseDateStr(b.date)?.getTime() || 0) - (parseDateStr(a.date)?.getTime() || 0));
+    const log = newestFirst(catalogById[exerciseId]?.log || []);
     return { a: bwSavedNames(log), b: bwSavedNames(log, "2") };
   };
 
@@ -359,6 +365,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     // resolved identity — substitutions redirect to their own exerciseId.
     // Includes anything added mid-session, not just the program's own list.
     const ctx = workoutContext(orderedExercises, current);
+    const appends = [];
     allExercises.forEach((ex, index) => {
       const entry = current[ex.id];
       if (!entry) return;
@@ -367,7 +374,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       const targetId = entry.subExerciseId || ex.exerciseId;
       if (!targetId) return;
       const logEntry = { date, splitId, dayKey: activeDay, exerciseIndex: index, ...(ctx[ex.id] || {}), sets: entry.sets, note: entry.note || null, ...ratingFields(entry, rating), isSub: entry.isSub || false, subName: entry.subName || null, repCounter: entry.repCounter || false, repGoal: entry.repCounter ? (entry.repGoal || null) : null, repTotal: entry.repCounter ? sumReps(entry.sets) : null };
-      fbAppendExerciseLog(userName, targetId, logEntry);
+      appends.push(fbAppendExerciseLog(userName, targetId, logEntry));
       // Tally this as a real-world "frequent sub" for the original exercise,
       // so next time it's suggested in the substitution dropdown.
       if (entry.isSub && entry.subExerciseId && ex.exerciseId && entry.subExerciseId !== ex.exerciseId) {
@@ -375,6 +382,8 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       }
     });
 
+    // Reload history once it's saved, so "last time" shows this session now.
+    Promise.all(appends).then(() => onRefreshCatalog?.());
     setSessions(next); setCurrent({}); setExtraExercises([]); setOrder(null);
     setSaving(false); setSaved(true);
     setTimeout(() => setSaved(false), 2500);
@@ -439,9 +448,17 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     for (const exId of touchedIds) {
       const removals = removalsByExId[exId] || [];
       const existingLog = catalogById[exId]?.log || [];
-      const filtered = existingLog.filter(le => !removals.some(r =>
-        le.splitId === r.splitId && le.dayKey === r.dayKey && le.exerciseIndex === r.exerciseIndex && le.date === r.date
-      ));
+      // Remove only the latest matching entry per removal: two sessions of
+      // the same day share date/day/position, and only the last one is being
+      // edited — the earlier one must survive.
+      const drop = new Set();
+      removals.forEach(r => {
+        for (let k = existingLog.length - 1; k >= 0; k--) {
+          const le = existingLog[k];
+          if (!drop.has(k) && le.splitId === r.splitId && le.dayKey === r.dayKey && le.exerciseIndex === r.exerciseIndex && le.date === r.date) { drop.add(k); break; }
+        }
+      });
+      const filtered = existingLog.filter((_, k) => !drop.has(k));
       const nextLog = [...filtered, ...(additionsByExId[exId] || [])];
       if (onCorrectExerciseLog) await onCorrectExerciseLog(exId, nextLog);
     }
