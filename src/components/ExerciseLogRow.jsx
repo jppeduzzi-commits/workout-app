@@ -135,7 +135,7 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   const hasPR = !ex.isSuperset && !isSub && track.key === "reps" && (() => {
     const series = progress?.weightedSeries || [];
     const prev = series.length ? series[series.length - 1].score : null;
-    const today = bestScoreOf(sets, { trackingType: ex.trackingType, fillRIR: progress?.fillRIR ?? 1 });
+    const today = bestScoreOf(sets, { trackingType: ex.trackingType, fillRIR: progress?.fillRIR ?? 1, bodyLbs: progress?.combinedBodyweight ? progress.currentBodyLbs : null });
     return !!today && prev > 0 && today.score > prev;
   })();
   // Card status: last completed session vs the median of the 3 before it.
@@ -302,8 +302,8 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
                 <span style={{ fontSize:11, color:"#999", lineHeight:1.4 }}>
                   {cardStatus
                     ? <>Best set each session, as one comparable score · <span style={{ color:"#2563eb", fontWeight:700 }}>{showStatus ? "hide numbers" : "show numbers"}</span></>
-                    : progress.addedLoad && progress.sessions[progress.sessions.length - 1]?.top
-                      ? "Progress: weighted sets here count only the added weight, so no status yet."
+                    : progress.addedLoad && !progress.combinedBodyweight && progress.sessions[progress.sessions.length - 1]?.top
+                      ? "Progress: weighted sets here count only the added weight. Add your body weight in Settings to get a status."
                       : `Progress: best set each session, as one comparable score. Status after ${MIN_SESSIONS + 1} sessions.`}
                 </span>
               </button>

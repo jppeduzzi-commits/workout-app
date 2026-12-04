@@ -1,4 +1,4 @@
-import { STATUS_BAND, BW_STATUS_REPS, ZONE_LABELS } from "../progress";
+import { STATUS_BAND, BW_STATUS_REPS, ZONE_LABELS, loadText } from "../progress";
 import { fmtDate } from "../constants";
 import { ratingLabel } from "../ratings";
 
@@ -6,7 +6,7 @@ import { ratingLabel } from "../ratings";
 // session, the 3 sessions it's compared with, and any session notes.
 const when = d => fmtDate(d) || d;
 const setText = (status, p) => status.kind === "weighted"
-  ? `${p.set.weight}lbs × ${p.set.reps} @ RIR ${p.set.rir}${p.set.estimated ? " (est.)" : ""}`
+  ? `${loadText(p.set)} @ RIR ${p.set.rir}${p.set.estimated ? " (est.)" : ""}`
   : `${p.set.reps} reps`;
 const valueText = (status, p) => status.kind === "weighted" ? `${Math.round(p.value)}` : `${p.value} reps`;
 

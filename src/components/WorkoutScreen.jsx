@@ -8,7 +8,7 @@ import ExerciseLogRow from "./ExerciseLogRow";
 import AnalysisScreen from "./AnalysisScreen";
 import AddModal from "./AddModal";
 
-export default function WorkoutScreen({ userName, splitId, program, days, onBack, initDay, effortScale, autoLog, exerciseCatalog, splits, findExerciseCandidates, onSaveExercise, onCorrectExerciseLog, onRefreshCatalog, onAddExerciseToDay, onReorderDay, onReplaceExercise, classifyNewExercise, exerciseNameOptions }) {
+export default function WorkoutScreen({ userName, splitId, program, days, onBack, initDay, effortScale, autoLog, exerciseCatalog, splits, findExerciseCandidates, onSaveExercise, onCorrectExerciseLog, onRefreshCatalog, onAddExerciseToDay, onReorderDay, onReplaceExercise, bodyweights, classifyNewExercise, exerciseNameOptions }) {
   const [activeDay, setActiveDay] = useState(initDay);
   const [sessions, setSessions] = useState([]);
   const [current, setCurrent] = useState({});
@@ -225,9 +225,9 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
   // Computed only from completed sessions, so it never changes mid-workout.
   const progressById = useMemo(() => {
     const m = {};
-    (exerciseCatalog || []).forEach(e => { if (e.log?.length) m[e.id] = analyzeExercise(e); });
+    (exerciseCatalog || []).forEach(e => { if (e.log?.length) m[e.id] = analyzeExercise(e, { bodyweights }); });
     return m;
-  }, [exerciseCatalog]);
+  }, [exerciseCatalog, bodyweights]);
 
   // Global, cross-split history lookup by exerciseId — not scoped to this split/day.
   const getPrev = (exerciseId) => {
@@ -403,7 +403,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     setTimeout(() => setSaved(false), 2500);
   };
 
-  if (analysisEx) return <AnalysisScreen ex={analysisEx} log={catalogById[analysisEx.exerciseId]?.log || []} onBack={() => setAnalysisEx(null)} />;
+  if (analysisEx) return <AnalysisScreen ex={analysisEx} log={catalogById[analysisEx.exerciseId]?.log || []} bodyweights={bodyweights} onBack={() => setAnalysisEx(null)} />;
 
   return (
     <div style={{ fontFamily:"Barlow,sans-serif", display:"flex", flexDirection:"column", height:"100dvh" }}>

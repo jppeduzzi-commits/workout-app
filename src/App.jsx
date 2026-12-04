@@ -31,7 +31,7 @@ export default function App() {
   const [userName, setUserName]           = useState(null);
   const [splits, setSplits]               = useState([]);
   const [activeSplitId, setActiveSplitId] = useState(null);
-  const [settings, setSettings]           = useState({ effortScale: "rir", autoLog: true });
+  const [settings, setSettings]           = useState({ effortScale: "rir", autoLog: true, bodyweights: [] });
   const [loadingSplits, setLoadingSplits] = useState(false);
   const [activeDay, setActiveDay]         = useState(null);
   const [exerciseCatalog, setExerciseCatalog] = useState([]);
@@ -529,6 +529,7 @@ export default function App() {
           onRefreshCatalog={() => refreshCatalog(userName)}
           onAddExerciseToDay={handleAddExerciseToDay}
           onReorderDay={handleReorderDay}
+          bodyweights={settings.bodyweights || []}
           onReplaceExercise={handleReplaceExercise}
           classifyNewExercise={classifyNewExercise}
           exerciseNameOptions={exerciseNameOptions}

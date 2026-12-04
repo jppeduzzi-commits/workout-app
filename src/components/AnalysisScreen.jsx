@@ -1,12 +1,12 @@
 import { useState, useMemo } from "react";
 import { calc1RM, calcNextSession, effortToRIR, bwLabel, bwLevel, bwLevelIndex } from "../utils";
 import { PCTS, TRACK, fmtDate, parseDateStr, inp } from "../constants";
-import { analyzeExercise, scoreSet, statusText, STATUS_COLORS, ZONE_LABELS, ROLLING_WINDOW, MIN_SESSIONS } from "../progress";
+import { analyzeExercise, bestScoreOf, bodyweightAt, loadText, parseDate, statusText, STATUS_COLORS, ZONE_LABELS, ROLLING_WINDOW, MIN_SESSIONS } from "../progress";
 import ProgressChart, { LEVEL_CHART_COLORS } from "./ProgressChart";
 import StatusDetails from "./StatusDetails";
 import { ratingLabel } from "../ratings";
 
-export default function AnalysisScreen({ ex, log, onBack }) {
+export default function AnalysisScreen({ ex, log, bodyweights, onBack }) {
   const [tab, setTab] = useState("prs");
   const [calcWeight, setCalcWeight] = useState("");
   const [calcReps, setCalcReps] = useState("");
@@ -44,8 +44,11 @@ export default function AnalysisScreen({ ex, log, onBack }) {
   // best-set and working-weight cards below use the same scoring.
   // Memoized: tab switches and typing in the calculator re-render this
   // screen, and none of them change the history.
-  const prog = useMemo(() => analyzeExercise({ name: ex.name, trackingType: ex.trackingType, log }), [ex.name, ex.trackingType, log]);
-  const scoredSets = prog.sessions.flatMap(sess => sess.sets.filter(x => x.kind === "weighted").map(x => ({ ...x, date: sess.date })));
+  const prog = useMemo(() => analyzeExercise({ name: ex.name, trackingType: ex.trackingType, log }, { bodyweights }), [ex.name, ex.trackingType, log, bodyweights]);
+  // Added-weight lifts with a body weight on file score body + added weight.
+  const scoredSets = prog.combinedBodyweight
+    ? prog.weightedSeries.map(p => ({ ...p.top, date: p.date }))
+    : prog.sessions.flatMap(sess => sess.sets.filter(x => x.kind === "weighted").map(x => ({ ...x, date: sess.date })));
   const bestOf = list => list.reduce((b, x) => (!b || x.score > b.score ? x : b), null);
 
   let bestSet = null, best1RM = 0, maxSet = null;
@@ -94,7 +97,7 @@ export default function AnalysisScreen({ ex, log, onBack }) {
     key: p.date, t: p.t, value: p.score, hollow: p.top.estimated,
     title: fmtDate(p.date) || p.date, axis: p.date,
     lines: [
-      `Top set: ${lbs(p.top.weight)}lbs × ${p.top.reps} @ RIR ${p.top.rir}${p.top.estimated ? " (est.)" : ""}`,
+      `Top set: ${p.top.bodyLbs ? loadText(p.top) : `${lbs(p.top.weight)}lbs × ${p.top.reps}`} @ RIR ${p.top.rir}${p.top.estimated ? " (est.)" : ""}`,
       `${ZONE_LABELS[p.top.zone]}: ${Math.round(p.score)}`,
       ...(p.rating ? [`Rated ${p.rating}/5 · ${ratingLabel(p.rating)}`] : []),
       ...(p.notes || []).map(n => `Note: "${n}"`),
@@ -190,7 +193,7 @@ export default function AnalysisScreen({ ex, log, onBack }) {
                   <div style={{ fontSize:10, color:"#bbb", letterSpacing:"0.1em", textTransform:"uppercase" }}>Progress by session</div>
                   {prog.status
                     ? <button onClick={() => setShowStatus(v => !v)} style={{ fontSize:11, fontWeight:800, padding:"3px 8px", borderRadius:6, border:"none", cursor:"pointer", fontFamily:"inherit", color:STATUS_COLORS[prog.status.dir].color, background:STATUS_COLORS[prog.status.dir].bg }}>{statusText(prog.status)} {showStatus ? "▴" : "▾"}</button>
-                    : <span style={{ fontSize:10, color:"#bbb" }}>{prog.addedLoad && prog.sessions[prog.sessions.length - 1]?.top ? "No status for added weight yet" : `Status after ${MIN_SESSIONS + 1} sessions`}</span>}
+                    : <span style={{ fontSize:10, color:"#bbb" }}>{prog.addedLoad && !prog.combinedBodyweight && prog.sessions[prog.sessions.length - 1]?.top ? "Add body weight in Settings for a status" : `Status after ${MIN_SESSIONS + 1} sessions`}</span>}
                 </div>
 
                 <div style={{ fontSize:11, color:"#888", marginTop:-4, marginBottom:10 }}>
@@ -223,7 +226,8 @@ export default function AnalysisScreen({ ex, log, onBack }) {
                 )}
 
                 <div style={{ fontSize:10, color:"#aaa", marginTop:10, lineHeight:1.5 }}>
-                  {prog.addedLoad && weightedPoints.length > 0 && <>Weighted sets here count only the added weight, not your body, so they're charted without a status. </>}
+                  {prog.addedLoad && !prog.combinedBodyweight && weightedPoints.length > 0 && <>Weighted sets here count only the added weight, not your body, so they're charted without a status — add your body weight in Settings to fix that. </>}
+                  {prog.combinedBodyweight && <>Counts your body weight ({prog.currentBodyLbs} lbs now, from Settings) plus any added weight, so bodyweight and weighted sessions compare. </>}
                   {weightedPoints.length > 0 && <>Score = weight × (1 + (reps + RIR) ÷ 30), using each session's best set. Called "Est. 1RM" up to 8 reps-plus-RIR, "Performance" above that — only compare it within this exercise. </>}
                   Status compares your last session with the middle of the 3 before it.
                 </div>
@@ -258,10 +262,10 @@ export default function AnalysisScreen({ ex, log, onBack }) {
                   {bestSet.bw ? `${bwLabel(bestSet)} · ` : bestSet.weight ? `${bestSet.weight}lbs · ` : ""}{track.label}: {bestSet.value} × {bestSet.reps} reps
                 </div>
               ) : (
-                <div style={{ fontSize:26, fontWeight:900, color:"#0a0a0a", marginBottom:4 }}>{bestSet.weight}lbs × {bestSet.reps} reps</div>
+                <div style={{ fontSize:26, fontWeight:900, color:"#0a0a0a", marginBottom:4 }}>{bestSet.bodyLbs ? loadText(bestSet) : `${bestSet.weight}lbs × ${bestSet.reps}`} reps</div>
               )}
               {isReps
-                ? <div style={{ fontSize:11, color:"#bbb" }}>RIR {bestSet.rir}{bestSet.estimated ? " (est.)" : ""} · {ZONE_LABELS[bestSet.zone]} {Math.round(bestSet.score)}{prog.addedLoad ? " (added weight only)" : ""} · {fmtDate(bestSet.date) || bestSet.date}</div>
+                ? <div style={{ fontSize:11, color:"#bbb" }}>RIR {bestSet.rir}{bestSet.estimated ? " (est.)" : ""} · {ZONE_LABELS[bestSet.zone]} {Math.round(bestSet.score)}{prog.addedLoad && !prog.combinedBodyweight ? " (added weight only)" : ""} · {fmtDate(bestSet.date) || bestSet.date}</div>
                 : <div style={{ fontSize:11, color:"#bbb" }}>{!pairWithReps && bestSet.rir != null ? `RIR ${bestSet.rir} · ` : !pairWithReps && bestSet.rpe != null ? `RPE ${bestSet.rpe} · ` : ""}{fmtDate(bestSet.date) || bestSet.date}</div>}
             </div>
             )}
@@ -325,7 +329,11 @@ export default function AnalysisScreen({ ex, log, onBack }) {
               {recent.map((s, i) => {
                 if (!s?.sets) return null;
                 // Reps exercises: top set by the same Epley score as the chart.
-                const scored = isReps ? bestOf((s.sets || []).map(st => ({ ...scoreSet(st, { trackingType: ex.trackingType, fillRIR: prog.fillRIR }), st })).filter(x => x.kind === "weighted")) : null;
+                const bodyLbs = prog.combinedBodyweight ? bodyweightAt(bodyweights, parseDate(s.date)) : null;
+                const scored = isReps ? (s.sets || []).reduce((b, st) => {
+                  const sc = bestScoreOf([st], { trackingType: ex.trackingType, fillRIR: prog.fillRIR, bodyLbs });
+                  return sc && (!b || sc.score > b.score) ? { ...sc, st } : b;
+                }, null) : null;
                 const top = pairWithReps
                   ? s.sets.filter(st => st.perf && st.reps).sort((a,b) => (parseFloat(b.perf)||0) - (parseFloat(a.perf)||0))[0]
                   : (scored?.st
