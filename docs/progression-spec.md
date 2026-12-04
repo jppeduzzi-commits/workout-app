@@ -43,11 +43,13 @@ reps, often to failure), calisthenics and circuits, so nothing assumes one style
   own name is someone else's numbers logged under the original (3 such entries
   today: Latpull Down Machine ← Pullups, Walking Lunges ← Pendulum squat ×2).
   **Excluded** from the original's series; stored data untouched.
-- Don't trust exercise type for scoring. Any non-bodyweight set with weight > 0
-  and a numeric rep count is a weighted set. Rep count = `perf` for reps/laps;
-  for distance/height types it's the `reps` field when present, else `perf`.
-  Leg Press (laps/carries), Sled Push and Walking Lunges (distance) have types
-  that don't match what was logged — the user fixes these by hand in the app.
+- **Only `reps`-type exercises are scored** (`SCORED_TRACKING_TYPES`).
+  Distance, laps, time and height get no Epley score and no status — a wrong
+  number is worse than none — just history and their best measured value per
+  session. Today that's Leg Press (laps), Box Jumps (height), Sled Push and
+  Walking Lunges (distance). Once a type is fixed in the app (Leg Press →
+  reps), scoring starts automatically. Within reps-type exercises, any
+  non-bodyweight set with weight > 0 and a numeric rep count is a weighted set.
 - Warm-ups can't be identified; best-set scoring makes them irrelevant.
 - Bodyweight sets (`bw`) get **no Epley score**. They're tracked as best reps
   per level (`level`, or "unlabeled" for sets logged before levels existed),

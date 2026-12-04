@@ -70,6 +70,10 @@ console.log(`${analyzed.length} exercises with history; showing ${picked.length}
 for (const { e, a } of picked) {
   console.log("═".repeat(78));
   console.log(`${e.name}  [${e.trackingType}/${e.exType}]  ${a.sessions.length} sessions · fill RIR ${a.fillRIR}${a.fillFromRatings ? " (own median)" : " (fallback)"}`);
+  if (a.unscored) {
+    console.log(`NOT SCORED (type "${a.trackingType}"): history only. Best measured value per session: ${a.measureSeries.map(m => `${m.date} ${m.best ?? "—"}${m.unread.length ? ` [unread ${JSON.stringify(m.unread)}]` : ""}`).join(", ")}`);
+    continue;
+  }
   console.log(`STATUS: ${statusStr(a.status)}`);
   if (a.weightedSeries.length) {
     console.log("  Weighted   date       top set            effR  zone                            score  rolling");
@@ -90,6 +94,9 @@ for (const { e, a } of picked) {
   if (merged.length) console.log(`  Same-date entries merged: ${merged.join(", ")}`);
   if (a.excludedSubs.length) console.log(`  Excluded subs logged under this exercise: ${a.excludedSubs.map(x => `${x.date} ← ${x.subName}`).join(", ")}`);
 }
+
+console.log("\n" + "═".repeat(78));
+console.log("Not scored (tracking type isn't reps): " + analyzed.filter(x => x.a.unscored).map(x => `${x.e.name} (${x.e.trackingType}, ${x.a.measureSeries.length} sessions)`).join("; "));
 
 // Exercises whose type doesn't match what was logged — fix by hand in the app.
 const TYPE_SUSPECTS = ["leg-press", "sled-push", "walking-lunges"];

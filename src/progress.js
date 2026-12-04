@@ -14,6 +14,10 @@ export const DEFAULT_RIR_FALLBACK = 1;  // exercise has no ratings at all (match
 export const ZONE_EST_1RM_MAX = 8;      // effective reps ≤ 8 → "Est. 1RM"
 export const ZONE_PERFORMANCE_MAX = 15; // 9–15 → "Performance"; 16+ → lower confidence
 export const ROLLING_WINDOW = 3;        // trailing average on the chart
+// Only rep-counted exercises get an Epley score or status. Distance, laps,
+// time and height can't be scored correctly that way (Sled Push would read
+// 50 yards as 50 reps), so they keep history and their measured value only.
+export const SCORED_TRACKING_TYPES = ["reps"];
 
 // ── Parsing ──────────────────────────────────────────────────────────────────
 const num = v => {
@@ -117,6 +121,7 @@ export function analyzeExercise(exercise) {
   const name = exercise?.name || "";
   const trackingType = exercise?.trackingType || "reps";
   const log = exercise?.log || [];
+  if (!SCORED_TRACKING_TYPES.includes(trackingType)) return unscoredExercise(name, trackingType, log);
   const fillRIR = medianRIR(log, name);
   const fillFromRatings = log.some(e => !isForeignSub(e, name) && (e.sets || []).some(s => loggedRIR(s) !== null));
 
@@ -171,6 +176,31 @@ export function analyzeExercise(exercise) {
     : null;
 
   return { name, fillRIR, fillFromRatings, sessions, weightedSeries, bodyweightSeries, bwBestByLevel, excludedSubs, status };
+}
+
+// Non-rep types: no score, no status — just the best measured value per
+// session (numbers only; "40yards" is left in history unread).
+function unscoredExercise(name, trackingType, log) {
+  const byDate = new Map();
+  const excludedSubs = [];
+  log.forEach(entry => {
+    if (isForeignSub(entry, name)) { excludedSubs.push({ date: entry.date, subName: entry.subName }); return; }
+    const t = parseDate(entry.date);
+    if (t === null) return;
+    const cur = byDate.get(entry.date) || { date: entry.date, t, best: null, unread: [] };
+    (entry.sets || []).forEach(st => {
+      const v = num(st.perf);
+      if (v !== null) { if (cur.best === null || v > cur.best) cur.best = v; }
+      else if (st.perf !== null && st.perf !== undefined && String(st.perf).trim() !== "") cur.unread.push(st.perf);
+    });
+    byDate.set(entry.date, cur);
+  });
+  const measureSeries = [...byDate.values()].sort((a, b) => a.t - b.t);
+  return {
+    name, unscored: true, trackingType, fillRIR: null, fillFromRatings: false,
+    sessions: measureSeries.map(m => ({ date: m.date, t: m.t, mergedEntries: 1, top: null, score: null, bwTop: null, bwLevels: {}, estimated: [], skipped: [], sets: [] })),
+    measureSeries, weightedSeries: [], bodyweightSeries: [], bwBestByLevel: {}, excludedSubs, status: null,
+  };
 }
 
 function addRolling(series) {
