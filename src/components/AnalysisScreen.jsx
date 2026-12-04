@@ -91,12 +91,16 @@ export default function AnalysisScreen({ ex, log, onBack }) {
     lines: [
       `Top set: ${lbs(p.top.weight)}lbs × ${p.top.reps} @ RIR ${p.top.rir}${p.top.estimated ? " (est.)" : ""}`,
       `${ZONE_LABELS[p.top.zone]}: ${Math.round(p.score)}`,
+      ...(p.notes || []).map(n => `Note: "${n}"`),
     ],
   }));
   const bwPoints = prog.bodyweightSeries.map(p => ({
     key: p.date, t: p.t, value: p.reps, color: LEVEL_CHART_COLORS[p.top.level] || LEVEL_CHART_COLORS.unlabeled,
     title: fmtDate(p.date) || p.date, axis: p.date,
-    lines: Object.values(p.levels).map(x => `${x.reps} reps · ${bwLevel(x.level)?.name || "No level"}${x.variation ? ` (${x.variation})` : ""}`),
+    lines: [
+      ...Object.values(p.levels).map(x => `${x.reps} reps · ${bwLevel(x.level)?.name || "No level"}${x.variation ? ` (${x.variation})` : ""}`),
+      ...(p.notes || []).map(n => `Note: "${n}"`),
+    ],
   }));
   const bwLevelsSeen = [...new Set(prog.bodyweightSeries.map(p => p.top.level))];
 

@@ -136,9 +136,13 @@ export function analyzeExercise(exercise) {
     if (isForeignSub(entry, name)) { excludedSubs.push({ date: entry.date, subName: entry.subName }); return; }
     const t = parseDate(entry.date);
     if (t === null) return;
-    if (!byDate.has(entry.date)) byDate.set(entry.date, { date: entry.date, t, entries: 0, sets: [] });
+    if (!byDate.has(entry.date)) byDate.set(entry.date, { date: entry.date, t, entries: 0, sets: [], notes: [] });
     const sess = byDate.get(entry.date);
     sess.entries++;
+    // Session notes are only displayed (e.g. "form change for left elbow"),
+    // never interpreted.
+    const note = String(entry.note || "").trim();
+    if (note && !sess.notes.includes(note)) sess.notes.push(note);
     (entry.sets || []).forEach((s, i) => {
       const sc = scoreSet(s, { trackingType, fillRIR });
       if (sc.kind !== "empty") sess.sets.push({ ...sc, raw: s, setIndex: i });
@@ -156,7 +160,7 @@ export function analyzeExercise(exercise) {
     });
     const bwTop = bw.reduce((best, x) => (!best || x.reps > best.reps ? x : best), null);
     return {
-      date: sess.date, t: sess.t, mergedEntries: sess.entries,
+      date: sess.date, t: sess.t, mergedEntries: sess.entries, notes: sess.notes,
       top, score: top ? top.score : null,
       bwTop, bwLevels: levels,
       estimated: sess.sets.filter(x => x.estimated),
@@ -165,9 +169,9 @@ export function analyzeExercise(exercise) {
     };
   });
 
-  const weightedSeries = sessions.filter(s => s.top).map(s => ({ date: s.date, t: s.t, score: s.score, top: s.top }));
+  const weightedSeries = sessions.filter(s => s.top).map(s => ({ date: s.date, t: s.t, score: s.score, top: s.top, notes: s.notes }));
   addRolling(weightedSeries);
-  const bodyweightSeries = sessions.filter(s => s.bwTop).map(s => ({ date: s.date, t: s.t, reps: s.bwTop.reps, top: s.bwTop, levels: s.bwLevels }));
+  const bodyweightSeries = sessions.filter(s => s.bwTop).map(s => ({ date: s.date, t: s.t, reps: s.bwTop.reps, top: s.bwTop, levels: s.bwLevels, notes: s.notes }));
 
   const bwBestByLevel = {};
   bodyweightSeries.forEach(s => Object.values(s.levels).forEach(x => {
@@ -250,7 +254,13 @@ export function weightedStatus(series) {
   const r = directionOf(series.map(p => p.score), STATUS_BAND, true);
   if (!r) return null;
   const latest = series[series.length - 1];
-  return { kind: "weighted", dir: r.dir, pct: r.change, latest: latest.score, base: r.base, date: latest.date };
+  // The exact sessions behind the status, for the "show me the numbers" view.
+  const point = p => ({ date: p.date, value: p.score, set: p.top, notes: p.notes || [] });
+  return {
+    kind: "weighted", dir: r.dir, pct: r.change, latest: latest.score, base: r.base, date: latest.date,
+    latestPoint: point(latest), basePoints: series.slice(-(STATUS_LOOKBACK + 1), -1).map(point),
+    confirmedBy: r.dir === "down" ? point(series[series.length - 2]) : null,
+  };
 }
 
 // Bodyweight: best reps at the latest session's level vs the median of the
@@ -259,13 +269,19 @@ export function bodyweightStatus(series) {
   const latest = series[series.length - 1];
   if (!latest) return null;
   const level = latest.top.level;
-  const reps = series.filter(s => s.levels[level]).map(s => s.levels[level].reps);
+  const atLevel = series.filter(s => s.levels[level]);
+  const reps = atLevel.map(s => s.levels[level].reps);
   if (reps.length < MIN_SESSIONS + 1) return null;
   // directionOf tests strictly beyond the band; reps are whole, so a hair
   // under BW_STATUS_REPS makes "±1 rep" count.
   const r = directionOf(reps, BW_STATUS_REPS - 1e-9, false);
   if (!r) return null;
-  return { kind: "bodyweight", dir: r.dir, diff: r.change, level, latest: reps[reps.length - 1], base: r.base, date: latest.date };
+  const point = s => ({ date: s.date, value: s.levels[level].reps, set: s.levels[level], notes: s.notes || [] });
+  return {
+    kind: "bodyweight", dir: r.dir, diff: r.change, level, latest: reps[reps.length - 1], base: r.base, date: latest.date,
+    latestPoint: point(atLevel[atLevel.length - 1]), basePoints: atLevel.slice(-(STATUS_LOOKBACK + 1), -1).map(point),
+    confirmedBy: r.dir === "down" ? point(atLevel[atLevel.length - 2]) : null,
+  };
 }
 
 // Today's (unsaved) best weighted score, with unrated sets filled from the
