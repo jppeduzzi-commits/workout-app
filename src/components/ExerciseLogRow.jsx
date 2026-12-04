@@ -15,7 +15,7 @@ function makeRows(ex) {
   return Array.from({ length: ex.hasDrop ? ex.sets + 1 : ex.sets }, () => ({ ...base }));
 }
 
-export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onChange, readOnly, sessions, onViewAnalysis, effortScale: defaultEffortScale, findExerciseCandidates, onSaveExercise, classifyNewExercise, exerciseNameOptions, isAdHoc, onRemove, subSuggestions, hideEstimates, savedBW, subSavedBW }) {
+export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onChange, readOnly, sessions, onViewAnalysis, effortScale: defaultEffortScale, findExerciseCandidates, onSaveExercise, classifyNewExercise, exerciseNameOptions, isAdHoc, onRemove, subSuggestions, hideEstimates, savedBW, subSavedBW, elRef, onGripStart, isDragging }) {
   const [open, setOpen] = useState(false);
   const [dupCheck, setDupCheck] = useState(null);
   const [classifyingSub, setClassifyingSub] = useState(false);
@@ -216,8 +216,12 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   const headers  = ["#", "WEIGHT", track.label.toUpperCase(), pairWithReps && "REPS", showEffort && effortScale.toUpperCase(), "LAST"].filter(Boolean);
 
   return (
-    <div style={{ background:"#fff", border:`1.5px solid ${open?"#33333333":"#e8e8e8"}`, borderRadius:12, marginBottom:8, overflow:"hidden" }}>
-      <div onClick={() => setOpen(o=>!o)} style={{ display:"flex", alignItems:"center", gap:10, padding:"13px 14px", cursor:"pointer" }}>
+    <div ref={elRef} style={{ background:isDragging?"#eff6ff":"#fff", border:`1.5px solid ${isDragging?"#2563eb":open?"#33333333":"#e8e8e8"}`, borderRadius:12, marginBottom:8, overflow:"hidden", opacity:isDragging?0.9:1 }}>
+      <div onClick={() => setOpen(o=>!o)} style={{ display:"flex", alignItems:"center", gap:10, padding:onGripStart?"13px 14px 13px 6px":"13px 14px", cursor:"pointer" }}>
+        {onGripStart && (
+          <div onMouseDown={e => { e.preventDefault(); onGripStart(ex.id); }} onTouchStart={() => onGripStart(ex.id)} onClick={e => e.stopPropagation()}
+            style={{ cursor:"grab", color:"#ccc", fontSize:18, padding:"2px 2px", margin:"-2px -4px -2px 0", flexShrink:0, userSelect:"none", WebkitUserSelect:"none", touchAction:"none" }}>⠿</div>
+        )}
         <div style={{ width:7, height:7, borderRadius:"50%", background:logged?"#16a34a":"#e8e8e8", flexShrink:0 }} />
         <div style={{ flex:1 }}>
           <div style={{ display:"flex", alignItems:"center", gap:6, flexWrap:"wrap" }}>

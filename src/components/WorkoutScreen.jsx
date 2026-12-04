@@ -6,7 +6,7 @@ import ExerciseLogRow from "./ExerciseLogRow";
 import AnalysisScreen from "./AnalysisScreen";
 import AddModal from "./AddModal";
 
-export default function WorkoutScreen({ userName, splitId, program, days, onBack, initDay, effortScale, autoLog, exerciseCatalog, splits, findExerciseCandidates, onSaveExercise, onCorrectExerciseLog, onRefreshCatalog, onAddExerciseToDay, classifyNewExercise, exerciseNameOptions }) {
+export default function WorkoutScreen({ userName, splitId, program, days, onBack, initDay, effortScale, autoLog, exerciseCatalog, splits, findExerciseCandidates, onSaveExercise, onCorrectExerciseLog, onRefreshCatalog, onAddExerciseToDay, onReorderDay, classifyNewExercise, exerciseNameOptions }) {
   const [activeDay, setActiveDay] = useState(initDay);
   const [sessions, setSessions] = useState([]);
   const [current, setCurrent] = useState({});
@@ -14,6 +14,16 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
   // today only — never written into the split's program. Restored from the
   // session/draft they were saved under, cleared once a fresh day is opened.
   const [extraExercises, setExtraExercises] = useState([]);
+  // Display order for this session only (exercise slot ids), set by dragging
+  // a card's ⠿ handle. Null = the program's own order. Logs still record each
+  // exercise's position in the program, so moving things never breaks
+  // editing a past session.
+  const [order, setOrder] = useState(null);
+  const [dragId, setDragId] = useState(null);
+  const [overIdx, setOverIdx] = useState(null);
+  // A finished drag waiting on "just this session" vs. "permanent".
+  const [pendingMove, setPendingMove] = useState(null);
+  const cardRefs = useRef({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -31,10 +41,16 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
   // Program-defined exercises plus anything added just for this session —
   // the single source of truth for rendering and for logging/correcting history.
   const allExercises = [...(curDay?.exercises || []), ...extraExercises];
+  const orderedExercises = order
+    ? [...allExercises].sort((a, b) => {
+        const ia = order.indexOf(a.id), ib = order.indexOf(b.id);
+        return (ia < 0 ? Infinity : ia) - (ib < 0 ? Infinity : ib);
+      })
+    : allExercises;
 
   useEffect(() => {
     if (!userName || !splitId) return;
-    setLoading(true); setCurrent({}); setExtraExercises([]); setEditingSession(false);
+    setLoading(true); setCurrent({}); setExtraExercises([]); setOrder(null); setEditingSession(false);
     // Catalog-backed "last time" data (prevEntry below) is otherwise only
     // fetched once when the app first boots, so a device that keeps the app
     // alive in the background for days (common on Android) can show stale
@@ -51,7 +67,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       // present on drafts saved by the mid-session "add exercise" feature.
       const draftEntries = draft?.entries || draft || {};
       const draftExtras  = draft?.extraExercises || [];
-      const hasMeaningfulData = Object.values(draftEntries).some(e => e?.sets?.some(s => s.weight || s.reps || s.laps));
+      const hasMeaningfulData = Object.values(draftEntries).some(e => e?.sets?.some(s => s.weight || s.perf || s.reps || s.laps || s.bw || s.weight2 || s.perf2 || s.bw2));
       const thresholdMs = AUTO_LOG_HOURS * 3600000;
       const shouldAutoLog = autoLog !== false && savedAt && hasMeaningfulData && (Date.now() - savedAt) > thresholdMs;
       if (shouldAutoLog) {
@@ -68,6 +84,8 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
         setCurrent(draftEntries);
         setExtraExercises(draftExtras);
       }
+      // A session-only order survives a reload until that session is logged.
+      if (!shouldAutoLog && draft?.order && (hasMeaningfulData || (savedAt && Date.now() - savedAt < thresholdMs))) setOrder(draft.order);
       setLoading(false);
     });
   }, [userName, splitId, activeDay]);
@@ -80,7 +98,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       if (!editingSession) {
         clearTimeout(autoSaveTimer.current);
         autoSaveTimer.current = setTimeout(async () => {
-          await fbSaveDraft(userName, splitId, activeDay, { entries: next, extraExercises });
+          await fbSaveDraft(userName, splitId, activeDay, { entries: next, extraExercises, order });
           setAutoSaved(true);
           setTimeout(() => setAutoSaved(false), 1500);
         }, 800);
@@ -88,7 +106,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       return next;
     });
     setSaved(false);
-  }, [userName, splitId, activeDay, editingSession, extraExercises]);
+  }, [userName, splitId, activeDay, editingSession, extraExercises, order]);
 
   // "+ Add exercise": AddModal builds the slot, then a scope choice decides
   // whether it's a one-off for today's log or should stick to the program.
@@ -101,7 +119,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     if (!pendingNewExercise) return;
     const next = [...extraExercises, pendingNewExercise];
     setExtraExercises(next);
-    if (!editingSession) fbSaveDraft(userName, splitId, activeDay, { entries: current, extraExercises: next });
+    if (!editingSession) fbSaveDraft(userName, splitId, activeDay, { entries: current, extraExercises: next, order });
     setPendingNewExercise(null);
   };
 
@@ -116,7 +134,71 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     setExtraExercises(next);
     const nextCurrent = { ...current }; delete nextCurrent[exId];
     setCurrent(nextCurrent);
-    if (!editingSession) fbSaveDraft(userName, splitId, activeDay, { entries: nextCurrent, extraExercises: next });
+    if (!editingSession) fbSaveDraft(userName, splitId, activeDay, { entries: nextCurrent, extraExercises: next, order });
+  };
+
+  // Drag to reorder: hold a card's ⠿ handle and move it. On release the new
+  // order shows straight away, then asks whether to keep it just for this
+  // session or save it to the program.
+  useEffect(() => {
+    if (!dragId) return;
+    const list = orderedExercises;
+    const move = cy => {
+      let f = list.length - 1;
+      for (let i = 0; i < list.length; i++) {
+        const el = cardRefs.current[list[i].id];
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        if (cy < r.top + r.height / 2) { f = i; break; }
+      }
+      setOverIdx(f);
+    };
+    const mm  = e => move(e.clientY);
+    const tm  = e => { e.preventDefault(); move(e.touches[0].clientY); };
+    const end = () => {
+      const from = list.findIndex(x => x.id === dragId);
+      if (from !== -1 && overIdx !== null && from !== overIdx) {
+        const ids = list.map(x => x.id);
+        const [id] = ids.splice(from, 1);
+        ids.splice(overIdx, 0, id);
+        setPendingMove({ prevOrder: order, ids, name: list[from].name });
+        setOrder(ids);
+      }
+      setDragId(null); setOverIdx(null);
+    };
+    window.addEventListener("mousemove", mm); window.addEventListener("touchmove", tm, { passive:false });
+    window.addEventListener("mouseup", end); window.addEventListener("touchend", end);
+    return () => {
+      window.removeEventListener("mousemove", mm); window.removeEventListener("touchmove", tm);
+      window.removeEventListener("mouseup", end); window.removeEventListener("touchend", end);
+    };
+  }, [dragId, overIdx, orderedExercises, order]);
+
+  // While dragging, preview where the card will land.
+  const displayExercises = (() => {
+    const from = dragId ? orderedExercises.findIndex(x => x.id === dragId) : -1;
+    if (from === -1 || overIdx === null || from === overIdx) return orderedExercises;
+    const n = [...orderedExercises]; const [item] = n.splice(from, 1); n.splice(overIdx, 0, item); return n;
+  })();
+
+  const keepMoveForSession = () => {
+    if (!pendingMove) return;
+    if (!editingSession) fbSaveDraft(userName, splitId, activeDay, { entries: current, extraExercises, order: pendingMove.ids });
+    setPendingMove(null);
+  };
+  // Saves the new order of the program's own exercises to the split; ones
+  // added just for today stay where you put them for this session only.
+  const keepMovePermanent = async () => {
+    if (!pendingMove) return;
+    const ids = pendingMove.ids;
+    setPendingMove(null);
+    if (!editingSession) fbSaveDraft(userName, splitId, activeDay, { entries: current, extraExercises, order: ids });
+    await onReorderDay?.(activeDay, ids);
+  };
+  const undoMove = () => {
+    if (!pendingMove) return;
+    setOrder(pendingMove.prevOrder);
+    setPendingMove(null);
   };
 
   const catalogById = useMemo(() => {
@@ -192,7 +274,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       }
     });
 
-    setSessions(next); setCurrent({}); setExtraExercises([]);
+    setSessions(next); setCurrent({}); setExtraExercises([]); setOrder(null);
     setSaving(false); setSaved(true);
     setTimeout(() => setSaved(false), 2500);
   };
@@ -325,8 +407,11 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
 
         {loading ? (
           <div style={{ textAlign:"center", color:"#bbb", padding:40, fontSize:13 }}>Loading...</div>
-        ) : <>{allExercises.map(ex => (
+        ) : <>{displayExercises.map(ex => (
           <ExerciseLogRow key={ex.id} ex={ex}
+            elRef={el => { cardRefs.current[ex.id] = el; }}
+            onGripStart={id => setDragId(id)}
+            isDragging={dragId === ex.id}
             entry={current[ex.id] || null}
             prevEntry={getPrev(ex.exerciseId)}
             subPrevEntry={getPrev(current[ex.id]?.subExerciseId)}
@@ -396,6 +481,26 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
           exerciseNameOptions={exerciseNameOptions}
           defaultEffortScale={effortScale}
         />
+      )}
+
+      {pendingMove && (
+        <div onClick={keepMoveForSession} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", zIndex:200, display:"flex", alignItems:"flex-end" }}>
+          <div onClick={e=>e.stopPropagation()} style={{ width:"100%", background:"#fff", borderRadius:"18px 18px 0 0", padding:"24px 20px 40px", fontFamily:"Barlow,sans-serif" }}>
+            <div style={{ fontSize:17, fontWeight:900, color:"#0a0a0a", marginBottom:6 }}>Moved "{pendingMove.name}"</div>
+            <div style={{ fontSize:12, color:"#888", marginBottom:20, lineHeight:1.5 }}>
+              Keep this order just for this session, or save it to <strong>{curDay?.label}</strong> so it's in this order every time?
+            </div>
+            <button onClick={keepMoveForSession} style={{ width:"100%", padding:13, background:"#0a0a0a", color:"#fff", border:"none", borderRadius:12, fontFamily:"inherit", fontSize:14, fontWeight:800, cursor:"pointer", marginBottom:10 }}>
+              Just for this session
+            </button>
+            <button onClick={keepMovePermanent} style={{ width:"100%", padding:13, background:"#eff6ff", border:"1.5px solid #bfdbfe", borderRadius:12, fontFamily:"inherit", fontSize:14, fontWeight:800, color:"#1d4ed8", cursor:"pointer", marginBottom:10 }}>
+              Make it permanent
+            </button>
+            <button onClick={undoMove} style={{ width:"100%", padding:13, background:"none", border:"1.5px solid #e8e8e8", borderRadius:12, fontFamily:"inherit", fontSize:14, fontWeight:700, color:"#888", cursor:"pointer" }}>
+              Undo move
+            </button>
+          </div>
+        </div>
       )}
 
       {pendingNewExercise && (

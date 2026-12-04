@@ -355,6 +355,18 @@ export default function App() {
     await handleSaveSplit(updated);
   };
 
+  // Saves a day's exercise order from a drag on the workout screen. `ids` is
+  // the full on-screen order; exercises added just for today aren't in the
+  // program, so they're skipped here.
+  const handleReorderDay = async (dayKey, ids) => {
+    if (!activeSplit) return;
+    const day = activeSplit.program[dayKey];
+    if (!day) return;
+    const pos = id => { const i = ids.indexOf(id); return i < 0 ? Infinity : i; };
+    const exercises = [...(day.exercises || [])].sort((a, b) => pos(a.id) - pos(b.id));
+    await handleSaveSplit({ ...activeSplit, program: { ...activeSplit.program, [dayKey]: { ...day, exercises } } });
+  };
+
   const handleReorderDays = (newDays) => {
     if (!activeSplit) return;
     const updated = { ...activeSplit, days: newDays };
@@ -501,6 +513,7 @@ export default function App() {
           onCorrectExerciseLog={handleCorrectExerciseLog}
           onRefreshCatalog={() => refreshCatalog(userName)}
           onAddExerciseToDay={handleAddExerciseToDay}
+          onReorderDay={handleReorderDay}
           classifyNewExercise={classifyNewExercise}
           exerciseNameOptions={exerciseNameOptions}
         />
