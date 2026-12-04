@@ -346,7 +346,7 @@ export default function AnalysisScreen({ ex, log, bodyweights, onBack }) {
                       {pairWithReps ? (
                         <div style={{ fontSize:13, fontWeight:700, color:"#0a0a0a" }}>{top.bw ? `${bwLabel(top)} · ` : top.weight ? `${top.weight}lbs · ` : ""}{track.label}: {top.perf} × {top.reps} reps</div>
                       ) : (
-                        <div style={{ fontSize:13, fontWeight:700, color:"#0a0a0a" }}>{top.bw ? bwLabel(top) : `${top.weight}lbs`} × {top.perf}</div>
+                        <div style={{ fontSize:13, fontWeight:700, color:"#0a0a0a" }}>{top.bw ? bwLabel(top) : prog.combinedBodyweight ? `BW + ${top.weight}lbs` : `${top.weight}lbs`} × {top.perf}</div>
                       )}
                       <div style={{ fontSize:11, color:"#bbb" }}>{!pairWithReps && top.rir != null ? `RIR ${top.rir} · ` : !pairWithReps && top.rpe != null ? `RPE ${top.rpe} · ` : ""}{fmtDate(s.date) || s.date}</div>
                     </div>
