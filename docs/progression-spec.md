@@ -170,6 +170,10 @@ explanation (tap the badge). Display only — notes aren't interpreted.
 
 ## Separate tasks (not this feature)
 
+- **Decision (2026-12-03): no accounts, emails or passwords until the app
+  goes to the App Store / Google Play.** Data is first names and workout
+  numbers only, and the user prefers not to hold personal details. Stage 3
+  below is on hold until then; stages 1–2 are optional (no personal info).
 - **Firestore rules** are `allow read, write: if true`, and other people
   already use the app. Staged so nobody is locked out:
   1. App change: wait for the anonymous sign-in before any Firestore read or
