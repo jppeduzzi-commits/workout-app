@@ -126,7 +126,32 @@ export const scoreSet = (s, { trackingType, fillRIR }) => {
 // ── Sessions & series ────────────────────────────────────────────────────────
 // Everything progress-related for one catalog exercise ({ name, trackingType,
 // log }). `extraRIRSource` lets today's unsaved sets reuse the same median.
-export function analyzeExercise(exercise) {
+// Body weight on a date: the latest entry on or before it, else the earliest
+// one (so sessions before your first entry still get a sensible value).
+// bodyweights: [{ date: "M/D/YY", lbs }]. Returns null when there are none.
+export function bodyweightAt(bodyweights, t) {
+  const list = (bodyweights || [])
+    .map(b => ({ t: parseDate(b.date), lbs: num(b.lbs) }))
+    .filter(b => b.t !== null && b.lbs > 0)
+    .sort((a, b) => a.t - b.t);
+  if (!list.length) return null;
+  let pick = list[0];
+  list.forEach(b => { if (b.t <= t) pick = b; });
+  return pick.lbs;
+}
+
+// One set of an added-weight lift (pull-ups, dips…) scored as body + added
+// weight. Bodyweight-only sets count the body alone.
+const withBody = (x, bodyLbs, fillRIR) => {
+  const added = x.kind === "weighted" ? x.weight : 0;
+  const rir = x.rir !== null && x.rir !== undefined ? x.rir : fillRIR;
+  const estimated = x.kind === "weighted" ? x.estimated : x.rir === null || x.rir === undefined;
+  const load = bodyLbs + added;
+  const effReps = x.reps + rir;
+  return { ...x, kind: "weighted", bodyLbs, added, weight: load, rir, estimated, effReps, zone: zoneOf(effReps), score: epley(load, x.reps, rir) };
+};
+
+export function analyzeExercise(exercise, { bodyweights } = {}) {
   const name = exercise?.name || "";
   const trackingType = exercise?.trackingType || "reps";
   const log = exercise?.log || [];
@@ -193,6 +218,24 @@ export function analyzeExercise(exercise) {
   const addedLoad = wCount > 0 && bwCount / (bwCount + wCount) >= ADDED_LOAD_BW_SHARE;
 
   const latest = sessions[sessions.length - 1] || null;
+
+  // Added-weight lift + a body weight on file: one series of body + added
+  // weight across bodyweight and weighted sessions, with a normal status.
+  const hasBody = bodyweightAt(bodyweights, Date.now()) !== null;
+  if (addedLoad && hasBody) {
+    const combinedSeries = sessions.map(sess => {
+      const bodyLbs = bodyweightAt(bodyweights, sess.t);
+      const cands = sess.sets.filter(x => x.kind === "weighted" || x.kind === "bodyweight").map(x => withBody(x, bodyLbs, fillRIR));
+      const top = cands.reduce((b, x) => (!b || x.score > b.score ? x : b), null);
+      return top && { date: sess.date, t: sess.t, score: top.score, top, notes: sess.notes, rating: sess.rating };
+    }).filter(Boolean);
+    addRolling(combinedSeries);
+    return {
+      name, fillRIR, fillFromRatings, addedLoad, combinedBodyweight: true, currentBodyLbs: bodyweightAt(bodyweights, Date.now()),
+      sessions, weightedSeries: combinedSeries, bodyweightSeries: [], bwBestByLevel, excludedSubs, status: weightedStatus(combinedSeries),
+    };
+  }
+
   const status = latest?.top ? (addedLoad ? null : weightedStatus(weightedSeries))
     : latest?.bwTop ? bodyweightStatus(bodyweightSeries)
     : null;
@@ -293,14 +336,22 @@ export function bodyweightStatus(series) {
 
 // Today's (unsaved) best weighted score, with unrated sets filled from the
 // exercise's own median — for the live PR tag.
-export function bestScoreOf(sets, { trackingType, fillRIR }) {
+// bodyLbs: set for an added-weight lift with a body weight on file, so
+// today's sets score as body + added weight, matching its series.
+export function bestScoreOf(sets, { trackingType, fillRIR, bodyLbs = null }) {
   let best = null;
   (sets || []).forEach(s => {
-    const sc = scoreSet(s, { trackingType, fillRIR });
+    let sc = scoreSet(s, { trackingType, fillRIR });
+    if (bodyLbs && (sc.kind === "weighted" || sc.kind === "bodyweight")) sc = withBody(sc, bodyLbs, fillRIR);
     if (sc.kind === "weighted" && (!best || sc.score > best.score)) best = sc;
   });
   return best;
 }
+
+// "BW 185 + 45lbs × 10" for body + added weight sets, else "135lbs × 10".
+export const loadText = set => set.bodyLbs
+  ? `BW ${set.bodyLbs}${set.added ? ` + ${set.added}` : ""}lbs × ${set.reps}`
+  : `${set.weight}lbs × ${set.reps}`;
 
 // Short text for a status, shared by the card and Performance Analysis.
 export const statusText = s => {

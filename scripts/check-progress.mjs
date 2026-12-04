@@ -1,6 +1,9 @@
 // Read-only check of src/progress.js against real logged history.
 //
-//   node scripts/check-progress.mjs <Name> [--top N] [--all] [--only <exercise-id>]
+//   node scripts/check-progress.mjs <Name> [--top N] [--all] [--only <exercise-id>] [--bodyweight <lbs>]
+//
+// --bodyweight previews a body weight without saving it; otherwise the
+// body weights saved in Settings are used.
 //
 // Only issues GET requests to Firestore's REST API — never writes. Runs the
 // exact src/progress.js the app ships, then prints each exercise's session
@@ -14,7 +17,7 @@ const src = await readFile(path.join(here, "../src/progress.js"), "utf8");
 const P = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 
 const args = process.argv.slice(2);
-const name = args.find(a => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--top" && args[args.indexOf(a) - 1] !== "--only");
+const name = args.find(a => !a.startsWith("--") && !["--top", "--only", "--bodyweight"].includes(args[args.indexOf(a) - 1]));
 if (!name) { console.error("usage: node scripts/check-progress.mjs <Name> [--top N] [--all] [--only <exercise-id>]"); process.exit(1); }
 const flag = f => args.includes(f);
 const opt = f => (args.includes(f) ? args[args.indexOf(f) + 1] : null);
@@ -46,7 +49,7 @@ async function list(p) {
 
 const f1 = n => (n == null ? "—" : n.toFixed(1));
 const pct = p => `${p >= 0 ? "+" : ""}${(p * 100).toFixed(1)}%`;
-const setStr = x => `${x.weight}×${x.reps} @${x.rir}${x.estimated ? "(est)" : ""}`;
+const setStr = x => `${x.bodyLbs ? `BW${x.bodyLbs}+${x.added}` : x.weight}×${x.reps} @${x.rir}${x.estimated ? "(est)" : ""}`;
 const statusStr = s => {
   if (!s) return "no status (needs ≥" + (P.MIN_SESSIONS + 1) + " sessions)";
   const arrow = { up: "↑ Stronger", hold: "→ Holding", dip: "↘ Dip (one session, unconfirmed)", down: "↓ Down (confirmed: 2 sessions)", explained: "↘ Low but rated 1–2 (explained, not a Dip/Down)" }[s.dir];
@@ -56,9 +59,13 @@ const statusStr = s => {
 };
 
 const exercises = await list(`programs/${encodeURIComponent(canon(name))}/exercises`);
+const metaRes = await fetch(`${BASE}/programs/${encodeURIComponent(canon(name))}`);
+const meta = metaRes.ok ? Object.fromEntries(Object.entries((await metaRes.json()).fields || {}).map(([a, b]) => [a, val(b)])) : {};
+const bodyweights = opt("--bodyweight") ? [{ date: "1/1/20", lbs: Number(opt("--bodyweight")) }] : (meta.bodyweights || []);
+console.log(`Body weight: ${bodyweights.length ? bodyweights.map(b => `${b.lbs} (${b.date})`).join(", ") + (opt("--bodyweight") ? " [preview only, not saved]" : "") : "none saved"}`);
 const analyzed = exercises
   .filter(e => (e.log || []).length)
-  .map(e => ({ e, a: P.analyzeExercise(e) }))
+  .map(e => ({ e, a: P.analyzeExercise(e, { bodyweights }) }))
   .sort((x, y) => y.a.sessions.length - x.a.sessions.length);
 
 const picked = opt("--only") ? analyzed.filter(x => x.e.id === opt("--only") || x.e._id === opt("--only"))
