@@ -28,15 +28,14 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   const isSub    = entry?.isSub || false;
   const subName  = entry?.subName || "";
   const subExerciseIdSel = entry?.subExerciseId || null;
-  // Combined dropdown of frequent subs + other same-muscle-group exercises.
-  // Defaults to "type a new one" (free text shown) until something's either
-  // picked from the list or already set from a prior sub that matches it.
+  // Substitute picker: your frequent subs as a list with how many times each
+  // was subbed, then other same-muscle-group exercises, then free text. Once
+  // one of the known options is chosen it collapses to a single row.
   const subOptionsList  = [...(subSuggestions?.recent || []), ...(subSuggestions?.others || [])];
   const hasSubOptions   = subOptionsList.length > 0;
   const subOptionsById  = Object.fromEntries(subOptionsList.map(o => [o.id, o]));
   const matchedSubOption = subExerciseIdSel ? subOptionsById[subExerciseIdSel] : null;
-  const subDropdownValue = matchedSubOption ? subExerciseIdSel : "__new__";
-  const isTypingNewSub   = !hasSubOptions || !matchedSubOption;
+  const timesText = n => n === 1 ? "1 time" : `${n} times`;
   const logged   = ex.isSuperset
     ? sets.some(s => s.weight || s.perf || s.weight2 || s.perf2 || s.bw || s.bw2)
     : sets.some(s => s.bw || s.weight || s.perf);
@@ -332,38 +331,55 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
               </div>
               {isSub && (
                 <div style={{ marginTop:8 }}>
-                  {hasSubOptions && (
-                    <select
-                      value={subDropdownValue}
-                      onChange={e => e.target.value === "__new__"
-                        ? onChange({ ...entry, sets, isSub:true, subName:"", subExerciseId:null })
-                        : selectSub(e.target.value, subOptionsById[e.target.value]?.name)}
-                      style={{ ...inp, cursor:"pointer", marginBottom: isTypingNewSub ? 8 : 0 }}
-                    >
-                      <option value="" disabled>Choose a substitute...</option>
-                      {subSuggestions.recent.length > 0 && (
-                        <optgroup label="Your frequent subs">
-                          {subSuggestions.recent.map(r => <option key={r.id} value={r.id}>{r.name} · {r.count}x</option>)}
-                        </optgroup>
-                      )}
-                      {subSuggestions.others.length > 0 && (
-                        <optgroup label={`Other ${subSuggestions.group || ""} exercises`}>
-                          {subSuggestions.others.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-                        </optgroup>
-                      )}
-                      <option value="__new__">+ Type a new one...</option>
-                    </select>
-                  )}
-                  {isTypingNewSub && (
+                  {matchedSubOption ? (
+                    // Chosen: one compact row, with how often it's been the sub.
+                    <div style={{ display:"flex", alignItems:"center", gap:8, background:"#fff7ed", border:"1px solid #fed7aa", borderRadius:8, padding:"8px 10px" }}>
+                      <div style={{ flex:1, minWidth:0 }}>
+                        <div style={{ fontSize:13, fontWeight:800, color:"#c2410c" }}>↻ {matchedSubOption.name}</div>
+                        {matchedSubOption.count > 0 && (
+                          <div style={{ fontSize:10, color:"#ea580c", marginTop:1 }}>Subbed for {ex.name} {timesText(matchedSubOption.count)} before</div>
+                        )}
+                      </div>
+                      <button onClick={() => onChange({ ...entry, sets, isSub:true, subName:"", subExerciseId:null })} style={{ background:"none", border:"none", color:"#ea580c", fontSize:11, fontWeight:800, cursor:"pointer", fontFamily:"inherit", flexShrink:0 }}>Change</button>
+                    </div>
+                  ) : (
                     <>
+                      {!subName && subSuggestions?.recent?.length > 0 && (
+                        <div style={{ border:"1px solid #e8e8e8", borderRadius:8, overflow:"hidden", marginBottom:8 }}>
+                          <div style={{ display:"flex", justifyContent:"space-between", padding:"6px 10px", background:"#f9fafb", borderBottom:"1px solid #eeeeee", fontSize:9, fontWeight:800, color:"#999", letterSpacing:"0.08em" }}>
+                            <span>YOUR FREQUENT SUBS</span><span>TIMES SUBBED</span>
+                          </div>
+                          {subSuggestions.recent.map((r, idx) => {
+                            const max = subSuggestions.recent[0].count || 1;
+                            return (
+                              <button key={r.id} onClick={() => selectSub(r.id, r.name)} style={{ display:"grid", gridTemplateColumns:"1fr 60px 52px", alignItems:"center", gap:8, width:"100%", padding:"9px 10px", background:"#fff", border:"none", borderTop:idx?"1px solid #f3f3f3":"none", cursor:"pointer", fontFamily:"inherit", textAlign:"left" }}>
+                                <span style={{ fontSize:13, fontWeight:700, color:"#0a0a0a", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{r.name}</span>
+                                <span style={{ height:6, background:"#f3f4f6", borderRadius:3, overflow:"hidden" }}>
+                                  <span style={{ display:"block", height:"100%", width:`${Math.max(12, Math.round(r.count / max * 100))}%`, background:"#fb923c", borderRadius:3 }} />
+                                </span>
+                                <span style={{ fontSize:11, fontWeight:800, color:"#ea580c", textAlign:"right" }}>{timesText(r.count)}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {subSuggestions?.others?.length > 0 && (
+                        <select value={subName ? "__new__" : ""}
+                          onChange={e => e.target.value === "__new__"
+                            ? onChange({ ...entry, sets, isSub:true, subName:"", subExerciseId:null })
+                            : selectSub(e.target.value, subOptionsById[e.target.value]?.name)}
+                          style={{ ...inp, cursor:"pointer", marginBottom:8, color:"#555" }}>
+                          <option value="" disabled>{subSuggestions.recent?.length ? "Or pick another" : "Pick"} {subSuggestions.group ? `${subSuggestions.group.toLowerCase()} ` : ""}exercise…</option>
+                          {subSuggestions.others.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                        </select>
+                      )}
                       <ExerciseAutocomplete
                         value={subName}
                         onChange={v => onChange({...entry, sets, isSub:true, subName:v})}
                         onSelect={v => { onChange({...entry, sets, isSub:true, subName:v}); resolveSubName(v); }}
                         onBlur={v => resolveSubName(v)}
                         options={exerciseNameOptions}
-                        placeholder="What did you do instead? e.g. DB Shoulder Press"
-                        autoFocus={hasSubOptions}
+                        placeholder={hasSubOptions ? "…or type one, e.g. DB Shoulder Press" : "What did you do instead? e.g. DB Shoulder Press"}
                         disabled={classifyingSub}
                         style={{ fontSize:12 }}
                       />
