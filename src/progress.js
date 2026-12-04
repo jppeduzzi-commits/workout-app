@@ -38,6 +38,64 @@ export const isFullBodyName = name => FULL_BODY_RE.test(name || "") && !NOT_FULL
 // the baseline. Unrated sessions count normally.
 export const EXPLAINED_MAX_RATING = 2;
 
+// ── Training phases (optional; Settings → Training phases) ──────────────────
+// phases: [{ phase: "cut"|"maintain"|"gain"|"deload", start: "M/D/YY",
+//            weeks?: number, pct?: number (deload, % of working weight) }]
+export const PHASES = [
+  { key: "cut",      label: "Cut",      verb: "Cutting" },
+  { key: "maintain", label: "Maintain", verb: "Maintaining" },
+  { key: "gain",     label: "Gain",     verb: "Gaining" },
+  { key: "deload",   label: "Deload",   verb: "Deload" },
+];
+export const phaseInfo = key => PHASES.find(p => p.key === key) || null;
+export const CUT_EXPECTED_DROP = 0.05;   // cutting: a drop to −5% reads "expected"
+export const MAINTAIN_BAND = 0.05;       // maintaining: within ±5% reads Holding
+export const DELOAD_DEFAULT_PCT = 70;    // deload: % of normal working weight
+export const DELOAD_DEFAULT_WEEKS = 1;
+export const DELOAD_RIR = "3–4";         // deload effort guide
+export const DELOAD_RPE = "6–7";
+export const DELOAD_BW_REPS = 0.67;      // bodyweight deload: about a third fewer reps
+export const RATE_MIN_SESSIONS = 3;      // sessions needed for a %/week rate
+export const RATE_WINDOW_WEEKS = 6;      // rate window when no phase is running
+export const FAST_DROP_WEEKLY = 0.01;    // overview highlights lifts falling faster than −1%/week
+const DAY_MS = 864e5;
+
+export const phaseEnd = p => (p?.weeks ? parseDate(p.start) + p.weeks * 7 * DAY_MS : null);
+
+// The phase a moment falls in. A deload that has run its length hands back
+// to the phase that was running before it; any other phase that has run
+// its length simply ends (no phase).
+export function phaseAt(phases, t) {
+  const list = (phases || []).filter(p => parseDate(p.start) !== null).sort((a, b) => parseDate(a.start) - parseDate(b.start));
+  let cur = null, before = null;
+  list.forEach(p => {
+    if (parseDate(p.start) > t) return;
+    if (cur && cur.phase !== "deload") before = cur;
+    cur = p;
+  });
+  if (!cur) return null;
+  const end = phaseEnd(cur);
+  if (end !== null && t >= end) {
+    if (cur.phase === "deload" && before && (phaseEnd(before) === null || t < phaseEnd(before))) return before;
+    return null;
+  }
+  return cur;
+}
+
+// %/week from a least-squares line through the points (value vs day),
+// relative to their average. null with fewer than RATE_MIN_SESSIONS.
+export function weeklyRate(points, valueOf) {
+  if (points.length < RATE_MIN_SESSIONS) return null;
+  const xs = points.map(p => p.t / DAY_MS), ys = points.map(valueOf);
+  const mx = xs.reduce((a, b) => a + b, 0) / xs.length, my = ys.reduce((a, b) => a + b, 0) / ys.length;
+  let sxx = 0, sxy = 0;
+  xs.forEach((x, i) => { sxx += (x - mx) ** 2; sxy += (x - mx) * (ys[i] - my); });
+  if (!(sxx > 0) || !(my > 0)) return null;
+  return { pctPerWeek: (sxy / sxx) * 7 / my, n: points.length, from: points[0].date, to: points[points.length - 1].date };
+}
+
+const roundStep = (n, step) => Math.round(n / step) * step;
+
 // ── Parsing ──────────────────────────────────────────────────────────────────
 const num = v => {
   if (v === null || v === undefined || v === "") return null;
@@ -166,7 +224,7 @@ const withBody = (x, bodyLbs, fillRIR) => {
   return { ...x, kind: "weighted", bodyLbs, added, weight: load, rir, estimated, effReps, zone: zoneOf(effReps), score: epley(load, x.reps, rir) };
 };
 
-export function analyzeExercise(exercise, { bodyweights } = {}) {
+export function analyzeExercise(exercise, { bodyweights, phases } = {}) {
   const name = exercise?.name || "";
   const trackingType = exercise?.trackingType || "reps";
   const log = exercise?.log || [];
@@ -226,6 +284,7 @@ export function analyzeExercise(exercise, { bodyweights } = {}) {
     const bwTop = bw.reduce((best, x) => (!best || x.reps > best.reps ? x : best), null);
     return {
       date: sess.date, t: sess.t, mergedEntries: sess.entries, notes: sess.notes, rating: sess.rating,
+      phase: phaseAt(phases, sess.t)?.phase || null,
       top, score: top ? top.score : null,
       bwTop, bwLevels: levels,
       estimated: sess.sets.filter(x => x.estimated),
@@ -234,9 +293,9 @@ export function analyzeExercise(exercise, { bodyweights } = {}) {
     };
   });
 
-  const weightedSeries = sessions.filter(s => s.top).map(s => ({ date: s.date, t: s.t, score: s.score, top: s.top, notes: s.notes, rating: s.rating }));
+  const weightedSeries = sessions.filter(s => s.top).map(s => ({ date: s.date, t: s.t, score: s.score, top: s.top, notes: s.notes, rating: s.rating, phase: s.phase }));
   addRolling(weightedSeries);
-  const bodyweightSeries = sessions.filter(s => s.bwTop).map(s => ({ date: s.date, t: s.t, reps: s.bwTop.reps, top: s.bwTop, levels: s.bwLevels, notes: s.notes, rating: s.rating }));
+  const bodyweightSeries = sessions.filter(s => s.bwTop).map(s => ({ date: s.date, t: s.t, reps: s.bwTop.reps, top: s.bwTop, levels: s.bwLevels, notes: s.notes, rating: s.rating, phase: s.phase }));
 
   const bwBestByLevel = {};
   bodyweightSeries.forEach(s => Object.values(s.levels).forEach(x => {
@@ -258,20 +317,98 @@ export function analyzeExercise(exercise, { bodyweights } = {}) {
       const bodyLbs = bodyweightAt(bodyweights, sess.t);
       const cands = sess.sets.filter(x => x.kind === "weighted" || x.kind === "bodyweight").map(x => withBody(x, bodyLbs, fillRIR));
       const top = cands.reduce((b, x) => (!b || x.score > b.score ? x : b), null);
-      return top && { date: sess.date, t: sess.t, score: top.score, top, notes: sess.notes, rating: sess.rating };
+      return top && { date: sess.date, t: sess.t, score: top.score, top, notes: sess.notes, rating: sess.rating, phase: sess.phase };
     }).filter(Boolean);
     addRolling(combinedSeries);
-    return {
+    return withPhase({
       name, bwType, fillRIR, fillFromRatings, addedLoad, combinedBodyweight: true, currentBodyLbs: bodyweightAt(bodyweights, Date.now()),
       sessions, weightedSeries: combinedSeries, bodyweightSeries: [], bwBestByLevel, excludedSubs, status: weightedStatus(combinedSeries),
-    };
+    }, phases);
   }
 
   const status = latest?.top ? (addedLoad ? null : weightedStatus(weightedSeries))
     : latest?.bwTop ? bodyweightStatus(bodyweightSeries)
     : null;
 
-  return { name, bwType, fillRIR, fillFromRatings, addedLoad, sessions, weightedSeries, bodyweightSeries, bwBestByLevel, excludedSubs, status };
+  return withPhase({ name, bwType, fillRIR, fillFromRatings, addedLoad, sessions, weightedSeries, bodyweightSeries, bwBestByLevel, excludedSubs, status }, phases);
+}
+
+// Reads the status in light of the phase the latest session was in, and adds
+// the rate (%/week): over the running phase, else the last RATE_WINDOW_WEEKS.
+function withPhase(a, phases) {
+  const st = a.status;
+  if (st && st.latestPoint) {
+    const ph = st.latestPoint.phase;
+    const change = st.kind === "weighted" ? st.pct : (st.base > 0 ? st.diff / st.base : 0);
+    if (ph === "cut" && (st.dir === "dip" || st.dir === "down") && change >= -CUT_EXPECTED_DROP) a.status = { ...st, dir: "expected", phaseNote: "cutting" };
+    else if (ph === "maintain" && ["up", "dip", "down"].includes(st.dir) && Math.abs(change) <= MAINTAIN_BAND) a.status = { ...st, dir: "hold", phaseNote: "maintaining" };
+  }
+  const now = Date.now();
+  const running = phaseAt(phases, now);
+  const since = running && running.phase !== "deload" ? parseDate(running.start) : now - RATE_WINDOW_WEEKS * 7 * DAY_MS;
+  const useW = a.weightedSeries.length > 0;
+  let pts = useW ? a.weightedSeries : a.bodyweightSeries;
+  let valueOf = p => p.score;
+  if (!useW && pts.length) {
+    const key = pts[pts.length - 1].top.key;
+    pts = pts.filter(p => p.levels[key]);
+    valueOf = p => p.levels[key].reps;
+  }
+  pts = pts.filter(p => p.t >= since && !isExplained(p));
+  a.rate = weeklyRate(pts, valueOf);
+  if (a.rate) a.rate.during = running && running.phase !== "deload" ? running.phase : null;
+  return a;
+}
+
+// Deload numbers for an exercise: pct (e.g. 70) of the last normal
+// (non-deload) top set. Bodyweight-only lifts: same level, ~a third fewer reps.
+export function deloadTarget(a, pct) {
+  if (!a || a.unscored) return null;
+  const f = (pct || DELOAD_DEFAULT_PCT) / 100;
+  const lastW = [...a.weightedSeries].reverse().find(p => p.phase !== "deload");
+  if (lastW) {
+    const top = lastW.top;
+    if (top.bodyLbs) {
+      const added = roundStep(top.weight * f - top.bodyLbs, 2.5);
+      if (added > 0) return { weight: added, added: true, reps: top.reps, from: lastW.date };
+      return { bodyweight: true, reps: Math.max(1, Math.round(top.reps * DELOAD_BW_REPS)), from: lastW.date };
+    }
+    const w = roundStep(top.weight * f, 2.5);
+    return w > 0 ? { weight: w, reps: top.reps, from: lastW.date } : null;
+  }
+  const lastB = [...a.bodyweightSeries].reverse().find(p => p.phase !== "deload");
+  if (lastB) return { bodyweight: true, level: lastB.top.level, reps: Math.max(1, Math.round(lastB.top.reps * DELOAD_BW_REPS)), from: lastB.date };
+  return null;
+}
+
+// Overview of one phase across exercises: start → end, change, %/week,
+// and lifts falling faster than FAST_DROP_WEEKLY. analyses: [{ name, a }].
+export function phaseOverview(analyses, phase) {
+  const start = parseDate(phase.start);
+  const end = phaseEnd(phase) ?? Infinity;
+  const inside = p => p.t >= start && p.t < end;
+  const rows = [];
+  const ratings = new Map();
+  analyses.forEach(({ name, a }) => {
+    if (!a || a.unscored) return;
+    // Added weight alone isn't comparable (no body weight saved): skip.
+    if (a.addedLoad && !a.combinedBodyweight) return;
+    a.sessions.filter(inside).forEach(sess => { if (sess.rating) ratings.set(sess.date, Math.min(ratings.get(sess.date) ?? 9, sess.rating)); });
+    const useW = a.weightedSeries.length > 0;
+    let pts = (useW ? a.weightedSeries : a.bodyweightSeries).filter(inside);
+    let valueOf = p => p.score;
+    if (!useW && pts.length) { const key = pts[pts.length - 1].top.key; pts = pts.filter(p => p.levels[key]); valueOf = p => p.levels[key].reps; }
+    if (phase.phase !== "deload") pts = pts.filter(p => !isExplained(p));
+    if (pts.length < 2) return;
+    const first = valueOf(pts[0]), last = valueOf(pts[pts.length - 1]);
+    const rate = weeklyRate(pts, valueOf);
+    rows.push({ name, sessions: pts.length, first, last, change: first > 0 ? last / first - 1 : null, rate: rate?.pctPerWeek ?? null,
+      fast: rate ? rate.pctPerWeek < -FAST_DROP_WEEKLY : false, unit: useW ? "score" : "reps" });
+  });
+  rows.sort((x, y) => (x.change ?? 0) - (y.change ?? 0));
+  const rs = [...ratings.values()];
+  return { rows, workouts: new Set(analyses.flatMap(({ a }) => (a?.sessions || []).filter(inside).map(s => s.date))).size,
+    avgRating: rs.length ? rs.reduce((x, y) => x + y, 0) / rs.length : null };
 }
 
 // Non-rep types: no score, no status — just the best measured value per
@@ -309,7 +446,7 @@ function addRolling(series) {
 // Status from session points (oldest first). Sessions you rated 1–2 are
 // explained, not judged: left out of the baseline, can't confirm a Down,
 // and a low latest one reads "explained" instead of Dip/Down.
-const isExplained = p => p.rating !== null && p.rating !== undefined && p.rating <= EXPLAINED_MAX_RATING;
+const isExplained = p => (p.rating !== null && p.rating !== undefined && p.rating <= EXPLAINED_MAX_RATING) || p.phase === "deload";
 function statusFrom(points, valueOf, band, ratio) {
   if (!points.length) return null;
   const latest = points[points.length - 1];
@@ -339,7 +476,7 @@ export function weightedStatus(series) {
   const r = statusFrom(series, p => p.score, STATUS_BAND, true);
   if (!r) return null;
   // The exact sessions behind the status, for the "show me the numbers" view.
-  const point = p => ({ date: p.date, value: p.score, set: p.top, notes: p.notes || [], rating: p.rating ?? null });
+  const point = p => ({ date: p.date, value: p.score, set: p.top, notes: p.notes || [], rating: p.rating ?? null, phase: p.phase || null });
   return {
     kind: "weighted", dir: r.dir, pct: r.change, latest: r.latest.score, base: r.base, date: r.latest.date,
     latestPoint: point(r.latest), basePoints: r.baseline.map(point),
@@ -357,7 +494,7 @@ export function bodyweightStatus(series) {
   const atLevel = series.filter(s => s.levels[level]);
   const r = statusFrom(atLevel, s => s.levels[level].reps, BW_STATUS_REPS - 1e-9, false);
   if (!r) return null;
-  const point = s => ({ date: s.date, value: s.levels[level].reps, set: s.levels[level], notes: s.notes || [], rating: s.rating ?? null });
+  const point = s => ({ date: s.date, value: s.levels[level].reps, set: s.levels[level], notes: s.notes || [], rating: s.rating ?? null, phase: s.phase || null });
   return {
     kind: "bodyweight", dir: r.dir, diff: r.change, level, latest: r.latest.levels[level].reps, base: r.base, date: r.latest.date,
     latestPoint: point(r.latest), basePoints: r.baseline.map(point),
@@ -387,8 +524,9 @@ export const loadText = set => set.bodyLbs
 // Short text for a status, shared by the card and Performance Analysis.
 export const statusText = s => {
   if (!s) return null;
-  const word = { up: "Stronger", hold: "Holding", dip: "Dip", down: "Down", explained: `Low · rated ${s.latestPoint?.rating}/5` }[s.dir];
-  const arrow = { up: "↑", hold: "→", dip: "↘", down: "↓", explained: "↘" }[s.dir];
+  const word = { up: "Stronger", hold: "Holding", dip: "Dip", down: "Down", expected: "Expected while cutting",
+    explained: s.latestPoint?.phase === "deload" && !(s.latestPoint?.rating <= EXPLAINED_MAX_RATING) ? "Deload" : `Low · rated ${s.latestPoint?.rating}/5` }[s.dir];
+  const arrow = { up: "↑", hold: "→", dip: "↘", down: "↓", explained: "↘", expected: "↘" }[s.dir];
   if (s.kind === "weighted") {
     const p = Math.round(s.pct * 1000) / 10;
     return `${arrow} ${word}${s.dir === "hold" ? "" : ` ${p > 0 ? "+" : ""}${p}%`}`;
@@ -400,6 +538,7 @@ export const STATUS_COLORS = {
   up:   { color: "#15803d", bg: "#dcfce7" },
   hold: { color: "#555555", bg: "#f1f1ef" },
   dip:  { color: "#6b6b66", bg: "#f1f1ef" },   // muted: one low session, not a trend
-  explained: { color: "#6b6b66", bg: "#f1f1ef" }, // low, but you rated it a rough one
+  explained: { color: "#6b6b66", bg: "#f1f1ef" }, // low, but you rated it a rough one (or a deload)
+  expected:  { color: "#6b6b66", bg: "#f1f1ef" }, // a small drop while cutting
   down: { color: "#b91c1c", bg: "#fee2e2" },
 };
