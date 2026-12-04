@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { TODAY, TODAYFMT, fmtDate, parseDateStr, AUTO_LOG_HOURS, copy, inferMuscleGroup } from "../constants";
 import { sumReps, bwSavedNames } from "../utils";
 import { analyzeExercise } from "../progress";
+import { RATINGS, ratingFields } from "../ratings";
 import { fbLoadSessions, fbSaveSessions, fbLoadDraft, fbSaveDraft, fbClearDraft, fbAppendExerciseLog, fbRecordSubUsage } from "../db";
 import ExerciseLogRow from "./ExerciseLogRow";
 import AnalysisScreen from "./AnalysisScreen";
@@ -77,6 +78,16 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
         const nextSessions = [...s, { date: dateStr, entries: draftEntries, extraExercises: draftExtras }];
         fbSaveSessions(userName, splitId, activeDay, nextSessions);
         fbClearDraft(userName, splitId, activeDay);
+        // Mirror into each exercise's history, same as "Log session" does —
+        // auto-logged sessions used to be left out of "last time" and progress.
+        // Auto-logged workouts have no workout rating.
+        [...(program[activeDay]?.exercises || []), ...draftExtras].forEach((ex, index) => {
+          const entry = draftEntries[ex.id];
+          if (!entry?.sets?.some(st => st.weight || st.perf || st.weight2 || st.perf2 || st.bw || st.bw2)) return;
+          const targetId = entry.subExerciseId || ex.exerciseId;
+          if (!targetId) return;
+          fbAppendExerciseLog(userName, targetId, { date: dateStr, splitId, dayKey: activeDay, exerciseIndex: index, sets: entry.sets, note: entry.note || null, ...ratingFields(entry, null), isSub: entry.isSub || false, subName: entry.subName || null, repCounter: entry.repCounter || false, repGoal: entry.repCounter ? (entry.repGoal || null) : null, repTotal: entry.repCounter ? sumReps(entry.sets) : null });
+        });
         setSessions(nextSessions);
         const hoursAgo = Math.round((Date.now() - savedAt) / 3600000);
         setAutoLoggedMsg(`✓ Auto-logged ${activeDay} from ${hoursAgo}h ago`);
