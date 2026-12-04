@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { calc1RM, calcNextSession, effortToRIR, bwLabel, bwLevel, bwLevelIndex } from "../utils";
 import { PCTS, TRACK, fmtDate, parseDateStr, inp } from "../constants";
 import { analyzeExercise, scoreSet, statusText, STATUS_COLORS, ZONE_LABELS, ROLLING_WINDOW, MIN_SESSIONS } from "../progress";
@@ -41,7 +41,9 @@ export default function AnalysisScreen({ ex, log, onBack }) {
   // Session-by-session progress (docs/progression-spec.md): RIR-adjusted
   // Epley best set per session, and bodyweight best reps per level. The
   // best-set and working-weight cards below use the same scoring.
-  const prog = analyzeExercise({ name: ex.name, trackingType: ex.trackingType, log });
+  // Memoized: tab switches and typing in the calculator re-render this
+  // screen, and none of them change the history.
+  const prog = useMemo(() => analyzeExercise({ name: ex.name, trackingType: ex.trackingType, log }), [ex.name, ex.trackingType, log]);
   const scoredSets = prog.sessions.flatMap(sess => sess.sets.filter(x => x.kind === "weighted").map(x => ({ ...x, date: sess.date })));
   const bestOf = list => list.reduce((b, x) => (!b || x.score > b.score ? x : b), null);
 
