@@ -166,13 +166,13 @@ const EASIER = { hard: "medium", medium: "easy", standard: "easy", easy: "easy" 
 export const bwEasier = key => (key ? EASIER[key] || null : null);
 
 // A set's BW fields; side "2" is superset exercise B.
-export const bwOf = (s, side = "") => ({ bw: !!s?.["bw" + side], level: s?.["level" + side] || null, variation: s?.["variation" + side] || null });
+export const bwOf = (s, side = "") => ({ bw: !!s?.["bw" + side], level: s?.["level" + side] || null, variation: s?.["variation" + side] || null, addedWeight: s?.["addedWeight" + side] || null });
 
 // Compact text for the LAST column and history: your name, else the level.
 export const bwLabel = (s, side = "") => {
   const b = bwOf(s, side);
   if (!b.bw) return null;
-  return b.variation || bwLevel(b.level)?.short || "BW";
+  return (b.variation || bwLevel(b.level)?.short || "BW") + (b.addedWeight ? ` +${b.addedWeight}` : "");
 };
 
 // Names you've given BW versions in an exercise's log, most recent first,
