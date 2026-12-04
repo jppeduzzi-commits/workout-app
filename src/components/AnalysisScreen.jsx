@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { calc1RM, calcNextSession, effortToRIR, bwLabel, bwLevel, bwLevelIndex } from "../utils";
 import { PCTS, TRACK, fmtDate, parseDateStr, inp } from "../constants";
+import { analyzeExercise, statusText, STATUS_COLORS, ZONE_LABELS, ROLLING_WINDOW, MIN_SESSIONS } from "../progress";
+import ProgressChart, { LEVEL_CHART_COLORS } from "./ProgressChart";
 
 export default function AnalysisScreen({ ex, log, onBack }) {
   const [tab, setTab] = useState("prs");
@@ -71,6 +73,26 @@ export default function AnalysisScreen({ ex, log, onBack }) {
     bwProgress.push(...Object.values(byVar).sort((a, b) => bwLevelIndex(a.level) - bwLevelIndex(b.level) || a.name.localeCompare(b.name)));
   }
 
+  // Session-by-session progress (docs/progression-spec.md): RIR-adjusted
+  // Epley best set per session, and bodyweight best reps per level.
+  const prog = analyzeExercise({ name: ex.name, trackingType: ex.trackingType, log });
+  const hasProg = prog.weightedSeries.length > 0 || prog.bodyweightSeries.length > 0;
+  const lbs = n => (Math.round(n * 10) / 10).toString();
+  const weightedPoints = prog.weightedSeries.map(p => ({
+    key: p.date, t: p.t, value: p.score, hollow: p.top.estimated,
+    title: fmtDate(p.date) || p.date, axis: p.date,
+    lines: [
+      `Top set: ${lbs(p.top.weight)}lbs × ${p.top.reps} @ RIR ${p.top.rir}${p.top.estimated ? " (est.)" : ""}`,
+      `${ZONE_LABELS[p.top.zone]}: ${Math.round(p.score)}`,
+    ],
+  }));
+  const bwPoints = prog.bodyweightSeries.map(p => ({
+    key: p.date, t: p.t, value: p.reps, color: LEVEL_CHART_COLORS[p.top.level] || LEVEL_CHART_COLORS.unlabeled,
+    title: fmtDate(p.date) || p.date, axis: p.date,
+    lines: Object.values(p.levels).map(x => `${x.reps} reps · ${bwLevel(x.level)?.name || "No level"}${x.variation ? ` (${x.variation})` : ""}`),
+  }));
+  const bwLevelsSeen = [...new Set(prog.bodyweightSeries.map(p => p.top.level))];
+
   const nextSession = calcNextSession(sortedLog[sortedLog.length - 1]?.sets, ex);
   const recent = sortedLog.slice(-5).reverse();
 
@@ -136,7 +158,7 @@ export default function AnalysisScreen({ ex, log, onBack }) {
               </div>
             )}
           </div>
-        ) : !bestSet && bwProgress.length === 0 ? (
+        ) : !bestSet && bwProgress.length === 0 && !hasProg ? (
           <div style={{ textAlign:"center", padding:"60px 20px", color:"#bbb" }}>
             <div style={{ fontSize:40, marginBottom:12 }}>📊</div>
             <div style={{ fontSize:15, fontWeight:700, color:"#888", marginBottom:8 }}>No data yet</div>
@@ -144,6 +166,45 @@ export default function AnalysisScreen({ ex, log, onBack }) {
           </div>
         ) : (
           <>
+            {hasProg && (
+              <div style={{ background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:14, padding:16, marginBottom:14 }}>
+                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:8, marginBottom:10 }}>
+                  <div style={{ fontSize:10, color:"#bbb", letterSpacing:"0.1em", textTransform:"uppercase" }}>Progress by session</div>
+                  {prog.status
+                    ? <span style={{ fontSize:11, fontWeight:800, padding:"3px 8px", borderRadius:6, color:STATUS_COLORS[prog.status.dir].color, background:STATUS_COLORS[prog.status.dir].bg }}>{statusText(prog.status)}</span>
+                    : <span style={{ fontSize:10, color:"#bbb" }}>Status after {MIN_SESSIONS + 1} sessions</span>}
+                </div>
+
+                {weightedPoints.length > 0 && (
+                  <div style={{ marginBottom: bwPoints.length ? 16 : 0 }}>
+                    {bwPoints.length > 0 && <div style={{ fontSize:12, fontWeight:800, color:"#0a0a0a", marginBottom:6 }}>Weighted</div>}
+                    <ProgressChart points={weightedPoints}
+                      rolling={prog.weightedSeries.map(p => ({ t: p.t, value: p.rolling }))}
+                      legend={[
+                        { label: "Best set each session", color: "#2a78d6" },
+                        { label: `${ROLLING_WINDOW}-session average`, color: "#8a8a85", line: true },
+                        ...(weightedPoints.some(p => p.hollow) ? [{ label: "RIR estimated", color: "#2a78d6", hollow: true }] : []),
+                      ]} />
+                  </div>
+                )}
+
+                {bwPoints.length > 0 && (
+                  <div>
+                    <div style={{ fontSize:12, fontWeight:800, color:"#0a0a0a", marginBottom:6 }}>{weightedPoints.length ? "Bodyweight · best reps" : "Best reps each session"}</div>
+                    <ProgressChart points={bwPoints}
+                      legend={bwLevelsSeen.length > 1 || bwLevelsSeen[0] !== "unlabeled"
+                        ? bwLevelsSeen.map(l => ({ label: bwLevel(l)?.name || "No level", color: LEVEL_CHART_COLORS[l] || LEVEL_CHART_COLORS.unlabeled }))
+                        : []} />
+                  </div>
+                )}
+
+                <div style={{ fontSize:10, color:"#aaa", marginTop:10, lineHeight:1.5 }}>
+                  {weightedPoints.length > 0 && <>Score = weight × (1 + (reps + RIR) ÷ 30), using each session's best set. Called "Est. 1RM" up to 8 reps-plus-RIR, "Performance" above that — only compare it within this exercise. </>}
+                  Status compares your last session with the middle of the 3 before it.
+                </div>
+              </div>
+            )}
+
             {bwProgress.length > 0 && (
               <div style={{ background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:14, padding:16, marginBottom:14 }}>
                 <div style={{ fontSize:10, color:"#bbb", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:10 }}>Bodyweight levels</div>

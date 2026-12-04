@@ -216,3 +216,21 @@ export function bestScoreOf(sets, { trackingType, fillRIR }) {
   });
   return best;
 }
+
+// Short text for a status, shared by the card and Performance Analysis.
+export const statusText = s => {
+  if (!s) return null;
+  const word = { up: "Stronger", hold: "Holding", down: "Down" }[s.dir];
+  const arrow = { up: "↑", hold: "→", down: "↓" }[s.dir];
+  if (s.kind === "weighted") {
+    const p = Math.round(s.pct * 1000) / 10;
+    return `${arrow} ${word}${s.dir === "hold" ? "" : ` ${p > 0 ? "+" : ""}${p}%`}`;
+  }
+  const d = Math.round(s.diff * 10) / 10;
+  return `${arrow} ${word}${s.dir === "hold" ? "" : ` ${d > 0 ? "+" : ""}${d} rep${Math.abs(d) === 1 ? "" : "s"}`}`;
+};
+export const STATUS_COLORS = {
+  up:   { color: "#15803d", bg: "#dcfce7" },
+  hold: { color: "#555555", bg: "#f1f1ef" },
+  down: { color: "#b91c1c", bg: "#fee2e2" },
+};
