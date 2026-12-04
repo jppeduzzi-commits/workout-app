@@ -151,11 +151,13 @@ export const estimateSet = (sets, prevSets, i, ex) => {
 
 // Bodyweight progressions: how hard a BW set was (knees vs. decline
 // push-ups, feet on the ground vs. on a box for inverted rows), so one
-// exercise covers every version. Each BW set has a level, and can carry a
+// exercise covers every version. Levels run easiest → hardest, with
+// Standard as the regular version. Each BW set has a level, and can carry a
 // short name of your own for that version ("Feet on box").
 export const BW_LEVELS = [
   { key: "easy",   name: "Easy",   short: "Easy", color: "#15803d", bg: "#f0fdf4", border: "#bbf7d0" },
   { key: "medium", name: "Medium", short: "Med",  color: "#b45309", bg: "#fffbeb", border: "#fde68a" },
+  { key: "standard", name: "Standard", short: "Std", color: "#1d4ed8", bg: "#eff6ff", border: "#bfdbfe" },
   { key: "hard",   name: "Hard",   short: "Hard", color: "#b91c1c", bg: "#fef2f2", border: "#fecaca" },
 ];
 export const bwLevel = key => BW_LEVELS.find(l => l.key === key) || null;

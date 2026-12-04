@@ -3,7 +3,7 @@ import { inp } from "../constants";
 import { BW_LEVELS, bwLevel } from "../utils";
 
 // The weight cell of a set: a BW toggle, then either the weight input or —
-// for a bodyweight set — how hard it was (Easy / Medium / Hard) plus an
+// for a bodyweight set — how hard it was (Easy / Medium / Standard / Hard) plus an
 // optional short name for that version ("Feet on box").
 export default function BWPicker({ bw, level, variation, weight, onToggleBW, onWeight, onPick, saved = [], readOnly, bg, border }) {
   const [naming, setNaming] = useState(false);
@@ -29,7 +29,7 @@ export default function BWPicker({ bw, level, variation, weight, onToggleBW, onW
         <input disabled={readOnly} value={weight || ""} onChange={e => onWeight(e.target.value)} placeholder="lbs" style={{ ...small, background:bg, border }} />
       ) : naming ? (
         <input autoFocus maxLength={18} defaultValue={variation || ""} placeholder={`Name ${lv ? lv.name : "it"}…`}
-          onBlur={e => { onPick(level || "medium", e.target.value.trim() || null); setNaming(false); }}
+          onBlur={e => { onPick(level || "standard", e.target.value.trim() || null); setNaming(false); }}
           onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }}
           style={{ ...small, background:bg, border }} />
       ) : (
@@ -40,7 +40,7 @@ export default function BWPicker({ bw, level, variation, weight, onToggleBW, onW
           {BW_LEVELS.map(l => <option key={l.key} value={`${l.key}|`}>{l.name}</option>)}
           {options.length > 0 && (
             <optgroup label="Your names">
-              {options.map(o => <option key={o.name} value={`${o.level || "medium"}|${o.name}`}>{o.name} ({bwLevel(o.level || "medium").name})</option>)}
+              {options.map(o => <option key={o.name} value={`${o.level || "standard"}|${o.name}`}>{o.name} ({bwLevel(o.level || "standard").name})</option>)}
             </optgroup>
           )}
           <option value="__name__">✎ {variation ? "Rename" : "Name"} this…</option>
