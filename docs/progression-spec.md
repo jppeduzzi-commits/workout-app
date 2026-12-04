@@ -109,8 +109,13 @@ Bodyweight: best reps per session, colored by level, plus best reps per level.
       wins). Auto-logged sessions are unrated. A low session rated 1–2 reads
       "Low · rated n/5" instead of Dip/Down and is left out of the baseline
       (`EXPLAINED_MAX_RATING = 2`); unrated sessions count normally.
-   b. **Bodyweight setting.** One dated body-weight value in Settings, so
-      added-load lifts score body + added weight and get a status again.
+   b. **Bodyweight setting (built on `phase2-bodyweight`).** Settings →
+      Body weight, one value per day, saved as `bodyweights: [{date, lbs}]`
+      on the profile. Added-load lifts (Pullups, Dips) then score body
+      weight as of each session's date + added weight, bodyweight and
+      weighted sessions in one series with a normal status; PR uses the same.
+      Pure bodyweight exercises (inverted rows, push-ups) stay best reps per
+      level — they don't move full body weight.
    c. **Training phases** (new, user request): a dated phase — Gaining,
       Maintaining, Cutting, or a **Deload phase** (a planned period, usually
       ~1 week, with a target % of normal load; the user doesn't deload but
