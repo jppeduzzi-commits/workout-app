@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { inp } from "../constants";
+import BodyweightCard from "./BodyweightCard";
 
 export default function SettingsScreen({ userName, settings, onUpdate, onBack, onChangeName, onSignOut, exerciseCatalog, onFindDuplicateExercises, onMergeExercises }) {
   const [editingName, setEditingName] = useState(false);
@@ -82,6 +83,8 @@ export default function SettingsScreen({ userName, settings, onUpdate, onBack, o
             </div>
           )}
         </div>
+
+        <BodyweightCard bodyweights={settings.bodyweights || []} onSave={list => onUpdate("bodyweights", list)} />
 
         <div style={{ background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:12, padding:16, marginBottom:12 }}>
           <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between" }}>

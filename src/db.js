@@ -40,7 +40,7 @@ export async function fbLoadSplitsForUser(name) {
       return {
         splits,
         activeSplitId: meta.activeSplitId || splits[0]?.id || null,
-        settings: { effortScale: meta.effortScale || (meta.showRIR === false ? "none" : "rir"), autoLog: meta.autoLog !== false },
+        settings: { effortScale: meta.effortScale || (meta.showRIR === false ? "none" : "rir"), autoLog: meta.autoLog !== false, bodyweights: Array.isArray(meta.bodyweights) ? meta.bodyweights : [] },
       };
     }
 
