@@ -204,10 +204,11 @@ export function analyzeExercise(exercise, { bodyweights } = {}) {
     if (note && !sess.notes.includes(note)) sess.notes.push(note);
     (entry.sets || []).forEach((s, i) => {
       let sc = scoreSet(s, { trackingType, fillRIR });
-      // Partial bodyweight lift logged with a weight (BW off, e.g. a vest
-      // push-up): it's bodyweight + that added weight, level unknown.
+      // Partial bodyweight lift logged with a weight (e.g. a vest push-up):
+      // it's bodyweight + that added weight, at its level if one was picked.
       if (bwType === "partial" && sc.kind === "weighted") {
-        sc = { kind: "bodyweight", reps: sc.reps, rir: loggedRIR(s), estimated: false, level: "unlabeled", variation: null, added: sc.weight, key: levelKey("unlabeled", sc.weight) };
+        const lvl = s.level || "unlabeled"; // level-chip sets keep their level
+        sc = { kind: "bodyweight", reps: sc.reps, rir: loggedRIR(s), estimated: false, level: lvl, variation: s.variation || null, added: sc.weight, key: levelKey(lvl, sc.weight) };
       }
       if (sc.kind !== "empty") sess.sets.push({ ...sc, raw: s, setIndex: i });
     });

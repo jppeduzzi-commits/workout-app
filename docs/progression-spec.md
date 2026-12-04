@@ -121,8 +121,12 @@ Bodyweight: best reps per session, colored by level, plus best reps per level.
       of sets are bodyweight) = best reps at the same level AND same added
       weight, so a new vest weight starts fresh instead of reading as a drop;
       **none** = normal lift. Per-exercise override in the program editor
-      ("Body weight in this lift", stored as slot `bodyweightMode`). Bodyweight
-      sets can carry `addedWeight` (vest/belt) from the level menu.
+      ("Body weight in this lift", stored as slot `bodyweightMode`).
+      **Logging (user decision 2026-12-03, fewer taps):** bodyweight
+      exercises show a level chip + weight box instead of the BW button —
+      tap the chip → Std/Easy/Med/Hard (or a saved name), type a weight only
+      if added (vest/belt); empty = bodyweight. Level carries from last time
+      and the set above; a drop set goes one level easier with no weight.
       Later: holds (planche, handstand, L-sit) as longest hold at the same
       level once time-tracked exercises are scored.
    c. **Training phases** (new, user request): a dated phase — Gaining,

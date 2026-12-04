@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { TRACK, inp, roundTo, titleCase, slugify, inferMuscleGroup } from "../constants";
-import { bestScoreOf, statusText, STATUS_COLORS, MIN_SESSIONS } from "../progress";
+import { bestScoreOf, statusText, STATUS_COLORS, MIN_SESSIONS, isFullBodyName } from "../progress";
 import StatusDetails from "./StatusDetails";
 import { RATINGS, ratingLabel } from "../ratings";
-import { parseRepRange, calcSet2Suggestion, calcNextSession, estimateSet, effortToRIR, sumReps, bwLabel, bwOf, bwEasier } from "../utils";
+import { parseRepRange, calcSet2Suggestion, calcNextSession, estimateSet, effortToRIR, sumReps, bwLabel, bwOf, bwEasier, bwLevel } from "../utils";
 import SetRow from "./SetRow";
 import BWPicker from "./BWPicker";
 import Tag from "./Tag";
@@ -11,11 +11,17 @@ import Toggle from "./Toggle";
 import DuplicateExerciseModal from "./DuplicateExerciseModal";
 import ExerciseAutocomplete from "./ExerciseAutocomplete";
 
-function makeRows(ex) {
+// prevSets (bodyweight exercises only): start each row at last time's level,
+// so most sets need no taps before typing reps.
+function makeRows(ex, prevSets) {
   const base = ex.isSuperset
     ? { bw:false, weight:"", perf:"", rir:null, rpe:null, bw2:false, weight2:"", perf2:"" }
     : { bw:false, weight:"", perf:"", rir:null, rpe:null, reps:"" };
-  return Array.from({ length: ex.hasDrop ? ex.sets + 1 : ex.sets }, () => ({ ...base }));
+  const lastLeveled = (prevSets || []).filter(p => p?.level).slice(-1)[0];
+  return Array.from({ length: ex.hasDrop ? ex.sets + 1 : ex.sets }, (_, i) => {
+    const p = prevSets?.[i]?.level ? prevSets[i] : lastLeveled;
+    return p ? { ...base, level: p.level, variation: p.variation || null } : { ...base };
+  });
 }
 
 export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onChange, readOnly, sessions, onViewAnalysis, effortScale: defaultEffortScale, findExerciseCandidates, onSaveExercise, classifyNewExercise, exerciseNameOptions, isAdHoc, onRemove, subSuggestions, hideEstimates, savedBW, subSavedBW, elRef, onGripStart, isDragging, dayLabel, subStreak, onMakeSubPermanent, progress }) {
@@ -28,7 +34,12 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   // until "Replace" is tapped in the sheet.
   const [confirmSwap, setConfirmSwap] = useState(null);
   const track    = TRACK.find(t => t.key === ex.trackingType) || TRACK[0];
-  const sets     = entry?.sets || makeRows(ex);
+  // Bodyweight exercise (whole body or partial): the weight cell becomes a
+  // level chip + weight box — empty weight = bodyweight, a number = added.
+  const bwMode = !ex.isSuperset && ex.bodyweightMode !== "none" && (
+    ex.bodyweightMode === "full" || ex.bodyweightMode === "partial"
+    || ["full", "partial"].includes(progress?.bwType) || isFullBodyName(ex.name));
+  const sets     = entry?.sets || makeRows(ex, bwMode ? prevEntry?.sets : null);
   const isSub    = entry?.isSub || false;
   const subName  = entry?.subName || "";
   const subExerciseIdSel = entry?.subExerciseId || null;
@@ -157,7 +168,9 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
       const pB = `${bwLabel(prevSets[i], "2") || prevSets[i].weight2 || "—"}×${prevSets[i].perf2||"—"}`;
       return { ...s, _prev:pA, _prevA:pA, _prevB:pB, _prevIsSub:false, _prevRir:null };
     }
-    const weightPart = bwLabel(prevSets[i]) || (prevSets[i].weight || "—");
+    const pv = prevSets[i];
+    // "Hard +20" for a level-chip set with added weight.
+    const weightPart = bwLabel(pv) || (pv.level && pv.weight ? `${pv.variation || bwLevel(pv.level)?.short || ""} +${pv.weight}` : (pv.weight || "—"));
     const raw = pairWithReps
       ? `${weightPart}·${prevSets[i].perf||"—"}×${prevSets[i].reps||"—"}`
       : `${weightPart}×${prevSets[i].perf||"—"}`;
@@ -169,7 +182,13 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   const showAnalysisBtn = ((!ex.exType || ex.exType === "compound") || ex.exType === "isolation" || ex.exType === "carries" || ex.exType === "plyometric") && track.key === "reps";
 
   const updSet = (i, f, v) => {
-    const n = sets.map((s,idx) => idx===i ? {...s,[f]:v} : s);
+    const n = sets.map((s,idx) => {
+      if (idx !== i) return s;
+      const next = {...s,[f]:v};
+      // Level-chip rows: bodyweight when reps are in and no weight is typed.
+      if (bwMode && (f === "weight" || f === "perf")) next.bw = !(parseFloat(next.weight) > 0) && String(next.perf || "").trim() !== "";
+      return next;
+    });
     onChange({...entry, sets:n});
   };
   const isDropRow = i => (ex.hasDrop && i === ex.sets) || !!sets[i]?.isDropSet;
@@ -178,22 +197,16 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   // it only needs changing when you switch versions. side "2" = superset B.
   const toggleBW = (i, side = "") => {
     const cur = bwOf(sets[i], side);
-    let level = null, variation = null, added = null;
+    let level = null, variation = null;
     if (!cur.bw) {
       const above = i > 0 ? bwOf(sets[i-1], side) : null;
       const last  = bwOf(prevSets[i], side);
       if (above?.bw && above.level) {
         level = isDropRow(i) ? bwEasier(above.level) : above.level;
         variation = isDropRow(i) && level !== above.level ? null : above.variation;
-        added = isDropRow(i) ? null : above.addedWeight; // a drop usually sheds the vest
-      } else if (last.bw) { level = last.level; variation = last.variation; added = last.addedWeight; }
+      } else if (last.bw) { level = last.level; variation = last.variation; }
     }
-    const n = sets.map((x, idx) => idx !== i ? x : { ...x, ["bw"+side]: !cur.bw, ["level"+side]: level, ["variation"+side]: variation, ["addedWeight"+side]: added || null });
-    onChange({...entry, sets:n});
-  };
-  // Added weight on a bodyweight set (vest, belt). Carries forward like the level.
-  const setAddedBW = (i, v, side = "") => {
-    const n = sets.map((x, idx) => idx !== i ? x : { ...x, ["addedWeight"+side]: v });
+    const n = sets.map((x, idx) => idx !== i ? x : { ...x, ["bw"+side]: !cur.bw, ["level"+side]: level, ["variation"+side]: variation });
     onChange({...entry, sets:n});
   };
   const pickBW = (i, level, variation, side = "") => {
@@ -205,7 +218,9 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
     const newRow = ex.isSuperset
       ? {bw:!!last?.bw, level:last?.bw ? last.level || null : null, variation:last?.bw ? last.variation || null : null, weight:"", perf:"", rir:null,
          bw2:!!last?.bw2, level2:last?.bw2 ? last.level2 || null : null, variation2:last?.bw2 ? last.variation2 || null : null, weight2:"", perf2:""}
-      : {bw:!!last?.bw, level:last?.bw ? last.level || null : null, variation:last?.bw ? last.variation || null : null, addedWeight:last?.bw ? last.addedWeight || null : null, weight:"", perf:"", rir:null, reps:""};
+      : bwMode
+      ? {bw:false, level:last?.level || null, variation:last?.variation || null, weight:last?.weight || "", perf:"", rir:null, reps:""}
+      : {bw:!!last?.bw, level:last?.bw ? last.level || null : null, variation:last?.bw ? last.variation || null : null, weight:"", perf:"", rir:null, reps:""};
     onChange({...entry, sets:[...sets, newRow]});
   };
   // Tacks on an extra set flagged as a drop set, decided in the moment rather
@@ -218,7 +233,10 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
     const prefillWeight = !isNaN(lastWeight) && lastWeight > 0 ? String(roundTo(lastWeight * 0.5, 2.5)) : "";
     // Bodyweight: there's no weight to drop, so drop a level instead (feet
     // off the box, bar higher…). Each further drop goes one level easier.
-    const newRow = last?.bw
+    // Level-chip rows drop a level and shed any added weight.
+    const newRow = bwMode
+      ? {bw:false, level:bwEasier(last?.level) || last?.level || null, variation:null, weight:"", perf:"", rir:null, reps:"", isDropSet:true}
+      : last?.bw
       ? {bw:true, level:bwEasier(last.level), variation:null, weight:"", perf:"", rir:null, reps:"", isDropSet:true}
       : {bw:false, weight:prefillWeight, perf:"", rir:null, reps:"", isDropSet:true};
     onChange({...entry, sets:[...sets, newRow]});
@@ -226,6 +244,7 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   const delSet = i => onChange({...entry, sets:sets.filter((_,idx) => idx!==i)});
 
   const getSuggestion = i => {
+    if (bwMode) return null; // weight-jump suggestions don't fit bodyweight + vest
     if (track.key !== "reps") return null;
     const isDrop = (ex.hasDrop && i === ex.sets) || !!sets[i]?.isDropSet;
     if (isDrop || i >= ex.sets - 1) return null;
@@ -241,7 +260,7 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
     showEffort ? "52px" : null,
     "56px",
   ].filter(Boolean).join(" ");
-  const headers  = ["#", "WEIGHT", track.label.toUpperCase(), pairWithReps && "REPS", showEffort && effortScale.toUpperCase(), "LAST"].filter(Boolean);
+  const headers  = ["#", bwMode ? "LEVEL · LBS" : "WEIGHT", track.label.toUpperCase(), pairWithReps && "REPS", showEffort && effortScale.toUpperCase(), "LAST"].filter(Boolean);
 
   return (
     <div ref={elRef} style={{ background:isDragging?"#eff6ff":"#fff", border:`1.5px solid ${isDragging?"#2563eb":open?"#33333333":"#e8e8e8"}`, borderRadius:12, marginBottom:8, overflow:"hidden", opacity:isDragging?0.9:1 }}>
@@ -465,14 +484,14 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
                   <div style={{ display:"grid", gridTemplateColumns:"26px 1fr 1fr 56px", gap:"0 6px", alignItems:"center", marginBottom:4 }}>
                     <div style={{ fontSize:11, fontWeight:800, color:"#0a0a0a" }}>{i+1}A</div>
                     <BWPicker {...bwOf(s)} weight={s.weight} readOnly={readOnly} bg="#f8f8f8" border="1px solid #e8e8e8" saved={bwSaved.a}
-                      onToggleBW={() => toggleBW(i)} onWeight={v => updSet(i,"weight",v)} onPick={(lvl, v) => pickBW(i, lvl, v)} onAdded={v => setAddedBW(i, v)} />
+                      onToggleBW={() => toggleBW(i)} onWeight={v => updSet(i,"weight",v)} onPick={(lvl, v) => pickBW(i, lvl, v)} />
                     <input disabled={readOnly} value={s.perf||""} onChange={e=>updSet(i,"perf",e.target.value)} placeholder="reps" style={{ ...inp, padding:"5px 7px", fontSize:12, background:"#f8f8f8", border:"1px solid #e8e8e8" }} />
                     <div style={{ fontSize:11, textAlign:"right", color:"#bbb", paddingLeft:2 }}>{s._prevA||"—"}</div>
                   </div>
                   <div style={{ display:"grid", gridTemplateColumns:"26px 1fr 1fr 56px", gap:"0 6px", alignItems:"center" }}>
                     <div style={{ fontSize:11, fontWeight:800, color:"#555" }}>{i+1}B</div>
                     <BWPicker {...bwOf(s, "2")} weight={s.weight2} readOnly={readOnly} bg="#f8f8f8" border="1px solid #e8e8e8" saved={bwSaved.b}
-                      onToggleBW={() => toggleBW(i, "2")} onWeight={v => updSet(i,"weight2",v)} onPick={(lvl, v) => pickBW(i, lvl, v, "2")} onAdded={v => setAddedBW(i, v, "2")} />
+                      onToggleBW={() => toggleBW(i, "2")} onWeight={v => updSet(i,"weight2",v)} onPick={(lvl, v) => pickBW(i, lvl, v, "2")} />
                     <input disabled={readOnly} value={s.perf2||""} onChange={e=>updSet(i,"perf2",e.target.value)} placeholder="reps" style={{ ...inp, padding:"5px 7px", fontSize:12, background:"#f8f8f8", border:"1px solid #e8e8e8" }} />
                     <div style={{ fontSize:11, textAlign:"right", color:"#bbb", paddingLeft:2 }}>{s._prevB||"—"}</div>
                   </div>
@@ -496,11 +515,11 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
                   <SetRow key={i} s={s} i={i} isDrop={isDrop} track={track} readOnly={readOnly}
                     effortScale={showEffort ? effortScale : "none"}
                     suggestion={suggestion}
-                    estimate={showEstimates && !suggestion ? estimateSet(sets, prevSets, i, ex) : null}
+                    estimate={showEstimates && !suggestion && !bwMode ? estimateSet(sets, prevSets, i, ex) : null}
+                    bwMode={bwMode}
                     onUpdate={(f,v) => updSet(i,f,v)}
                     onToggleBW={() => toggleBW(i)}
                     onPickBW={(lvl, v) => pickBW(i, lvl, v)}
-                    onAddedBW={v => setAddedBW(i, v)}
                     savedNames={bwSaved.a}
                     onDelete={() => delSet(i)}
                   />

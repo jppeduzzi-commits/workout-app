@@ -1,8 +1,9 @@
 import { useState, useRef } from "react";
 import { inp } from "../constants";
 import BWPicker from "./BWPicker";
+import BWLevelCell from "./BWLevelCell";
 
-export default function SetRow({ s, i, isDrop, track, readOnly, onUpdate, onToggleBW, onPickBW, onAddedBW, onDelete, effortScale, suggestion, estimate, savedNames }) {
+export default function SetRow({ s, i, isDrop, track, readOnly, onUpdate, onToggleBW, onPickBW, onDelete, bwMode, effortScale, suggestion, estimate, savedNames }) {
   const rowBg     = isDrop ? "#fffbeb" : "#f8f8f8";
   const rowBorder = isDrop ? "1px solid #fde68a" : "1px solid #e8e8e8";
   const [offset, setOffset] = useState(0);
@@ -53,11 +54,16 @@ export default function SetRow({ s, i, isDrop, track, readOnly, onUpdate, onTogg
           <div style={{ display:"grid", gridTemplateColumns:gridCols, gap:"0 6px", alignItems:"center", padding:"6px 0" }}>
             <div style={{ fontSize:isDrop?10:12, color:isDrop?"#92400e":"#888", fontWeight:isDrop?700:400 }}>{isDrop ? "↓" : i+1}</div>
 
-            <BWPicker bw={s.bw} level={s.level} variation={s.variation} addedWeight={s.addedWeight} onAdded={onAddedBW} weight={s.weight} readOnly={readOnly} bg={rowBg} border={rowBorder}
+            {bwMode ? (
+              <BWLevelCell level={s.level} variation={s.variation} weight={s.weight} saved={savedNames} readOnly={readOnly} bg={rowBg} border={rowBorder}
+                onLevel={onPickBW} onWeight={v => onUpdate("weight", v)} />
+            ) : (
+            <BWPicker bw={s.bw} level={s.level} variation={s.variation} weight={s.weight} readOnly={readOnly} bg={rowBg} border={rowBorder}
               saved={savedNames}
               onToggleBW={onToggleBW}
               onWeight={v => onUpdate("weight", v)}
               onPick={onPickBW} />
+            )}
 
             <input disabled={readOnly} value={s.perf} onChange={e=>onUpdate("perf",e.target.value)} placeholder={track.ph} style={{ ...inp, padding:"5px 7px", fontSize:12, background:rowBg, border:rowBorder }} />
 
