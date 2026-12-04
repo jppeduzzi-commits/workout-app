@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { TRACK, inp, roundTo, titleCase, slugify, inferMuscleGroup } from "../constants";
-import { bestScoreOf, statusText, STATUS_COLORS } from "../progress";
+import { bestScoreOf, statusText, STATUS_COLORS, MIN_SESSIONS } from "../progress";
+import StatusDetails from "./StatusDetails";
 import { parseRepRange, calcSet2Suggestion, calcNextSession, estimateSet, effortToRIR, sumReps, bwLabel, bwOf, bwEasier } from "../utils";
 import SetRow from "./SetRow";
 import BWPicker from "./BWPicker";
@@ -21,6 +22,7 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   const [dupCheck, setDupCheck] = useState(null);
   const [classifyingSub, setClassifyingSub] = useState(false);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
+  const [showStatus, setShowStatus] = useState(false);
   // A permanent swap waiting on confirmation: { id, name }. Nothing changes
   // until "Replace" is tapped in the sheet.
   const [confirmSwap, setConfirmSwap] = useState(null);
@@ -243,7 +245,12 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
           <div style={{ display:"flex", alignItems:"center", gap:6, flexWrap:"wrap" }}>
             <span style={{ fontSize:14, fontWeight:700, color:"#0a0a0a" }}>{ex.name}</span>
             {hasPR && <Tag color="#16a34a" bg="#dcfce7">PR</Tag>}
-            {cardStatus && <Tag color={STATUS_COLORS[cardStatus.dir].color} bg={STATUS_COLORS[cardStatus.dir].bg}>{statusText(cardStatus)}</Tag>}
+            {cardStatus && (
+              // Tapping the badge opens the card with the numbers behind it.
+              <span onClick={e => { e.stopPropagation(); setOpen(true); setShowStatus(true); }} style={{ cursor:"pointer" }}>
+                <Tag color={STATUS_COLORS[cardStatus.dir].color} bg={STATUS_COLORS[cardStatus.dir].bg}>{statusText(cardStatus)}</Tag>
+              </span>
+            )}
             {isSub && <Tag color="#ea580c" bg="#fff7ed">Sub</Tag>}
             {!isSub && prevIsSub && <Tag color="#f59e0b" bg="#fffbeb">Last: sub</Tag>}
             {toppedRange && <Tag color="#2563eb" bg="#eff6ff">↑ Add weight</Tag>}
@@ -282,6 +289,23 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
       {open && (
         <div style={{ padding:"0 14px 14px", borderTop:"1px solid #e8e8e8" }}>
           {ex.notes && <div style={{ fontSize:11, color:"#bbb", margin:"10px 0 10px", fontStyle:"italic" }}>{ex.notes}</div>}
+
+          {/* What progress tracks here, in plain words; tap for the numbers. */}
+          {!isSub && progress && !progress.unscored && (progress.weightedSeries.length > 0 || progress.bodyweightSeries.length > 0) && (
+            <div style={{ margin:"10px 0" }}>
+              <button onClick={() => cardStatus && setShowStatus(v => !v)} style={{ display:"flex", alignItems:"center", gap:8, width:"100%", background:"none", border:"none", padding:0, cursor:cardStatus ? "pointer" : "default", fontFamily:"inherit", textAlign:"left" }}>
+                {cardStatus && <Tag color={STATUS_COLORS[cardStatus.dir].color} bg={STATUS_COLORS[cardStatus.dir].bg}>{statusText(cardStatus)}</Tag>}
+                <span style={{ fontSize:11, color:"#999", lineHeight:1.4 }}>
+                  {cardStatus
+                    ? <>Best set each session, as one comparable score · <span style={{ color:"#2563eb", fontWeight:700 }}>{showStatus ? "hide numbers" : "show numbers"}</span></>
+                    : progress.addedLoad && progress.sessions[progress.sessions.length - 1]?.top
+                      ? "Progress: weighted sets here count only the added weight, so no status yet."
+                      : `Progress: best set each session, as one comparable score. Status after ${MIN_SESSIONS + 1} sessions.`}
+                </span>
+              </button>
+              {cardStatus && showStatus && <div style={{ marginTop:8 }}><StatusDetails status={cardStatus} /></div>}
+            </div>
+          )}
 
           {todayTarget && (
             <div style={{ background:"#eff6ff", border:"1px solid #bfdbfe", borderRadius:8, padding:"8px 12px", margin:"10px 0" }}>

@@ -1,0 +1,55 @@
+import { STATUS_BAND, BW_STATUS_REPS, ZONE_LABELS } from "../progress";
+import { fmtDate } from "../constants";
+
+// "Show me the numbers" behind a progress status: what's tracked, the latest
+// session, the 3 sessions it's compared with, and any session notes.
+const when = d => fmtDate(d) || d;
+const setText = (status, p) => status.kind === "weighted"
+  ? `${p.set.weight}lbs × ${p.set.reps} @ RIR ${p.set.rir}${p.set.estimated ? " (est.)" : ""}`
+  : `${p.set.reps} reps`;
+const valueText = (status, p) => status.kind === "weighted" ? `${Math.round(p.value)}` : `${p.value} reps`;
+
+export default function StatusDetails({ status }) {
+  if (!status) return null;
+  const weighted = status.kind === "weighted";
+  const change = weighted
+    ? `${status.pct >= 0 ? "+" : ""}${(Math.round(status.pct * 1000) / 10)}%`
+    : `${status.diff >= 0 ? "+" : ""}${Math.round(status.diff * 10) / 10} reps`;
+  const band = weighted ? `±${STATUS_BAND * 100}%` : `±${BW_STATUS_REPS} rep`;
+  const verdict = {
+    up: "above the band, so Stronger.",
+    hold: "inside the band, so Holding.",
+    dip: "below the band for one session, so a Dip (not a trend yet).",
+    down: "below the band, and the session before was too, so Down.",
+  }[status.dir];
+  const row = (p, strong) => (
+    <div key={p.date} style={{ marginTop:4 }}>
+      <div style={{ display:"flex", justifyContent:"space-between", gap:8, fontSize:11, color:"#333", fontWeight:strong ? 800 : 500 }}>
+        <span>{when(p.date)} · {setText(status, p)}</span>
+        <span>{valueText(status, p)}</span>
+      </div>
+      {p.notes.map((n, i) => <div key={i} style={{ fontSize:10, color:"#777", fontStyle:"italic" }}>Note: "{n}"</div>)}
+    </div>
+  );
+
+  return (
+    <div style={{ background:"#f8f8f7", border:"1px solid #ececea", borderRadius:8, padding:"9px 11px", textAlign:"left" }}>
+      <div style={{ fontSize:11, color:"#555", lineHeight:1.45, marginBottom:6 }}>
+        {weighted
+          ? <>Tracks your <strong>best set each session</strong>, turned into one comparable score: weight × (1 + (reps + RIR) ÷ 30).</>
+          : <>Tracks your <strong>best reps each session</strong> at the same level ({status.level === "unlabeled" ? "no level" : status.level}).</>}
+      </div>
+      <div style={{ fontSize:10, fontWeight:800, color:"#999", letterSpacing:"0.06em" }}>LATEST SESSION</div>
+      {row(status.latestPoint, true)}
+      <div style={{ fontSize:10, fontWeight:800, color:"#999", letterSpacing:"0.06em", marginTop:8 }}>COMPARED WITH THE MIDDLE OF THESE 3</div>
+      {status.basePoints.map(p => row(p, false))}
+      <div style={{ fontSize:11, color:"#333", marginTop:8, lineHeight:1.45 }}>
+        Middle value {weighted ? Math.round(status.base) : `${status.base} reps`} → latest is <strong>{change}</strong>, {verdict}
+        {" "}Band is {band}.
+      </div>
+      {weighted && status.latestPoint.set.zone && (
+        <div style={{ fontSize:10, color:"#999", marginTop:4 }}>Latest is a "{ZONE_LABELS[status.latestPoint.set.zone]}" number — compare it only within this exercise.</div>
+      )}
+    </div>
+  );
+}

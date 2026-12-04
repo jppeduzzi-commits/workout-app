@@ -3,11 +3,13 @@ import { calc1RM, calcNextSession, effortToRIR, bwLabel, bwLevel, bwLevelIndex }
 import { PCTS, TRACK, fmtDate, parseDateStr, inp } from "../constants";
 import { analyzeExercise, scoreSet, statusText, STATUS_COLORS, ZONE_LABELS, ROLLING_WINDOW, MIN_SESSIONS } from "../progress";
 import ProgressChart, { LEVEL_CHART_COLORS } from "./ProgressChart";
+import StatusDetails from "./StatusDetails";
 
 export default function AnalysisScreen({ ex, log, onBack }) {
   const [tab, setTab] = useState("prs");
   const [calcWeight, setCalcWeight] = useState("");
   const [calcReps, setCalcReps] = useState("");
+  const [showStatus, setShowStatus] = useState(false);
   const calcResult = calc1RM(calcWeight, calcReps, 1);
 
   const track = TRACK.find(t => t.key === ex.trackingType) || TRACK[0];
@@ -182,9 +184,15 @@ export default function AnalysisScreen({ ex, log, onBack }) {
                 <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:8, marginBottom:10 }}>
                   <div style={{ fontSize:10, color:"#bbb", letterSpacing:"0.1em", textTransform:"uppercase" }}>Progress by session</div>
                   {prog.status
-                    ? <span style={{ fontSize:11, fontWeight:800, padding:"3px 8px", borderRadius:6, color:STATUS_COLORS[prog.status.dir].color, background:STATUS_COLORS[prog.status.dir].bg }}>{statusText(prog.status)}</span>
+                    ? <button onClick={() => setShowStatus(v => !v)} style={{ fontSize:11, fontWeight:800, padding:"3px 8px", borderRadius:6, border:"none", cursor:"pointer", fontFamily:"inherit", color:STATUS_COLORS[prog.status.dir].color, background:STATUS_COLORS[prog.status.dir].bg }}>{statusText(prog.status)} {showStatus ? "▴" : "▾"}</button>
                     : <span style={{ fontSize:10, color:"#bbb" }}>{prog.addedLoad && prog.sessions[prog.sessions.length - 1]?.top ? "No status for added weight yet" : `Status after ${MIN_SESSIONS + 1} sessions`}</span>}
                 </div>
+
+                <div style={{ fontSize:11, color:"#888", marginTop:-4, marginBottom:10 }}>
+                  {weightedPoints.length > 0 ? "Your best set each session, turned into one comparable score." : "Your best reps each session."}
+                  {prog.status && " Tap the badge for the numbers."}
+                </div>
+                {showStatus && prog.status && <div style={{ marginBottom:12 }}><StatusDetails status={prog.status} /></div>}
 
                 {weightedPoints.length > 0 && (
                   <div style={{ marginBottom: bwPoints.length ? 16 : 0 }}>
