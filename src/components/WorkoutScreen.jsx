@@ -33,6 +33,8 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
   const [autoLoggedMsg, setAutoLoggedMsg] = useState("");
   const [analysisEx, setAnalysisEx] = useState(null);
   const [confirmLog, setConfirmLog] = useState(false);
+  // Second step of the log pop-up: "How was this workout?" (optional).
+  const [rateStep, setRateStep] = useState(false);
   const [editingSession, setEditingSession] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [pendingNewExercise, setPendingNewExercise] = useState(null);
@@ -239,7 +241,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     // exercise's own numbers — only flag it when the sub was something else.
     const ownName = (catalogById[exerciseId]?.name || "").toLowerCase();
     const isSub = !!latest.isSub && (latest.subName || "").toLowerCase() !== ownName;
-    return { sets: latest.sets, note: latest.note, isSub, subName: latest.subName, repCounter: latest.repCounter, repGoal: latest.repGoal, repTotal: latest.repTotal, _viaSplit: viaSplit };
+    return { sets: latest.sets, note: latest.note, rating: latest.rating || null, sessionRating: latest.sessionRating || null, isSub, subName: latest.subName, repCounter: latest.repCounter, repGoal: latest.repGoal, repTotal: latest.repTotal, _viaSplit: viaSplit };
   };
 
   // Names you've given bodyweight versions of an exercise, most recent
@@ -299,11 +301,11 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     return { group, recent, others };
   };
 
-  const handleSave = async () => {
-    setConfirmLog(false);
+  const handleSave = async (rating = null) => {
+    setConfirmLog(false); setRateStep(false);
     setSaving(true);
     const date = TODAY();
-    const next = [...sessions, { date, entries: current, extraExercises }];
+    const next = [...sessions, { date, entries: current, extraExercises, ...(rating ? { rating } : {}) }];
     await fbSaveSessions(userName, splitId, activeDay, next);
     await fbClearDraft(userName, splitId, activeDay);
 
@@ -317,7 +319,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       if (!hasData) return;
       const targetId = entry.subExerciseId || ex.exerciseId;
       if (!targetId) return;
-      const logEntry = { date, splitId, dayKey: activeDay, exerciseIndex: index, sets: entry.sets, note: entry.note || null, isSub: entry.isSub || false, subName: entry.subName || null, repCounter: entry.repCounter || false, repGoal: entry.repCounter ? (entry.repGoal || null) : null, repTotal: entry.repCounter ? sumReps(entry.sets) : null };
+      const logEntry = { date, splitId, dayKey: activeDay, exerciseIndex: index, sets: entry.sets, note: entry.note || null, ...ratingFields(entry, rating), isSub: entry.isSub || false, subName: entry.subName || null, repCounter: entry.repCounter || false, repGoal: entry.repCounter ? (entry.repGoal || null) : null, repTotal: entry.repCounter ? sumReps(entry.sets) : null };
       fbAppendExerciseLog(userName, targetId, logEntry);
       // Tally this as a real-world "frequent sub" for the original exercise,
       // so next time it's suggested in the substitution dropdown.
@@ -347,12 +349,14 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     setEditingSession(false);
   };
 
-  const handleSaveEditedSession = async () => {
-    setConfirmLog(false);
+  const handleSaveEditedSession = async (rating = null) => {
+    setConfirmLog(false); setRateStep(false);
     setSaving(true);
     const lastIdx = sessions.length - 1;
     const oldSession = sessions[lastIdx];
-    const nextSessions = sessions.map((sess, idx) => idx === lastIdx ? { ...sess, entries: current, extraExercises } : sess);
+    const nextSessions = sessions.map((sess, idx) => idx === lastIdx
+      ? (({ rating: _old, ...rest }) => ({ ...rest, entries: current, extraExercises, ...(rating ? { rating } : {}) }))(sess)
+      : sess);
     await fbSaveSessions(userName, splitId, activeDay, nextSessions);
 
     // Correct each affected exercise's global log in place — the old entry
@@ -374,7 +378,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
         (removalsByExId[oldTargetId] = removalsByExId[oldTargetId] || []).push({ splitId, dayKey: activeDay, exerciseIndex: index, date: oldSession.date });
       }
       if (newTargetId) {
-        (additionsByExId[newTargetId] = additionsByExId[newTargetId] || []).push({ date: oldSession.date, splitId, dayKey: activeDay, exerciseIndex: index, sets: newEntry.sets, note: newEntry.note || null, isSub: newEntry.isSub || false, subName: newEntry.subName || null, repCounter: newEntry.repCounter || false, repGoal: newEntry.repCounter ? (newEntry.repGoal || null) : null, repTotal: newEntry.repCounter ? sumReps(newEntry.sets) : null });
+        (additionsByExId[newTargetId] = additionsByExId[newTargetId] || []).push({ date: oldSession.date, splitId, dayKey: activeDay, exerciseIndex: index, sets: newEntry.sets, note: newEntry.note || null, ...ratingFields(newEntry, rating), isSub: newEntry.isSub || false, subName: newEntry.subName || null, repCounter: newEntry.repCounter || false, repGoal: newEntry.repCounter ? (newEntry.repGoal || null) : null, repTotal: newEntry.repCounter ? sumReps(newEntry.sets) : null });
       }
       // Only tally when the sub actually changed from what was there before —
       // re-saving the same edit repeatedly shouldn't keep inflating the count.
@@ -507,7 +511,31 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
         </button>
       </div>
 
-      {confirmLog && (
+      {confirmLog && rateStep && (
+        <div onClick={() => { setRateStep(false); setConfirmLog(false); }} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", zIndex:201, display:"flex", alignItems:"flex-end" }}>
+          <div onClick={e=>e.stopPropagation()} style={{ width:"100%", background:"#fff", borderRadius:"18px 18px 0 0", padding:"24px 20px 40px", fontFamily:"Barlow,sans-serif" }}>
+            <div style={{ fontSize:17, fontWeight:900, color:"#0a0a0a", marginBottom:4 }}>How was this workout?</div>
+            <div style={{ fontSize:12, color:"#888", marginBottom:16 }}>1 is your toughest, 5 your best. Optional — skipping never counts against you.</div>
+            <div style={{ display:"grid", gridTemplateColumns:"repeat(5, 1fr)", gap:6, marginBottom:14 }}>
+              {RATINGS.map(r => {
+                const was = editingSession && lastSession?.rating === r.value;
+                return (
+                  <button key={r.value} onClick={() => (editingSession ? handleSaveEditedSession : handleSave)(r.value)}
+                    style={{ padding:"12px 0 10px", background:was ? "#0a0a0a" : "#f5f5f5", color:was ? "#fff" : "#0a0a0a", border:"1.5px solid #e8e8e8", borderRadius:12, fontFamily:"inherit", cursor:"pointer" }}>
+                    <div style={{ fontSize:20, fontWeight:900 }}>{r.value}</div>
+                    <div style={{ fontSize:10, fontWeight:700, color:was ? "#ddd" : "#888", marginTop:2 }}>{r.label}</div>
+                  </button>
+                );
+              })}
+            </div>
+            <button onClick={() => (editingSession ? handleSaveEditedSession : handleSave)(editingSession ? (lastSession?.rating || null) : null)} style={{ width:"100%", padding:13, background:"none", border:"1.5px solid #e8e8e8", borderRadius:12, fontFamily:"inherit", fontSize:14, fontWeight:700, color:"#888", cursor:"pointer" }}>
+              {editingSession && lastSession?.rating ? "Keep my rating" : "Skip"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {confirmLog && !rateStep && (
         <div onClick={() => setConfirmLog(false)} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", zIndex:200, display:"flex", alignItems:"flex-end" }}>
           <div onClick={e=>e.stopPropagation()} style={{ width:"100%", background:"#fff", borderRadius:"18px 18px 0 0", padding:"24px 20px 40px", fontFamily:"Barlow,sans-serif" }}>
             <div style={{ fontSize:17, fontWeight:900, color:"#0a0a0a", marginBottom:6 }}>{editingSession ? "Save changes?" : "Log this session?"}</div>
@@ -517,7 +545,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
                 : <>This finalizes today's numbers for <strong>{curDay?.label}</strong> and clears your in-progress draft. Once logged, it becomes read-only history.</>
               }
             </div>
-            <button onClick={editingSession ? handleSaveEditedSession : handleSave} style={{ width:"100%", padding:13, background:"#0a0a0a", color:"#fff", border:"none", borderRadius:12, fontFamily:"inherit", fontSize:14, fontWeight:800, cursor:"pointer", marginBottom:10 }}>
+            <button onClick={() => setRateStep(true)} style={{ width:"100%", padding:13, background:"#0a0a0a", color:"#fff", border:"none", borderRadius:12, fontFamily:"inherit", fontSize:14, fontWeight:800, cursor:"pointer", marginBottom:10 }}>
               {editingSession ? "Save changes" : "Log session"}
             </button>
             <button onClick={() => setConfirmLog(false)} style={{ width:"100%", padding:13, background:"none", border:"1.5px solid #e8e8e8", borderRadius:12, fontFamily:"inherit", fontSize:14, fontWeight:700, color:"#888", cursor:"pointer" }}>

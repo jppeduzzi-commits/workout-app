@@ -2,6 +2,7 @@ import { useState } from "react";
 import { TRACK, inp, roundTo, titleCase, slugify, inferMuscleGroup } from "../constants";
 import { bestScoreOf, statusText, STATUS_COLORS, MIN_SESSIONS } from "../progress";
 import StatusDetails from "./StatusDetails";
+import { RATINGS, ratingLabel } from "../ratings";
 import { parseRepRange, calcSet2Suggestion, calcNextSession, estimateSet, effortToRIR, sumReps, bwLabel, bwOf, bwEasier } from "../utils";
 import SetRow from "./SetRow";
 import BWPicker from "./BWPicker";
@@ -51,6 +52,9 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   const prevSubName = effectivePrev?.subName || "";
 
   const viaSplit = effectivePrev?._viaSplit || null;
+
+  // Last time's rating: this exercise's own, else the workout's.
+  const prevRating = effectivePrev?.rating || effectivePrev?.sessionRating || null;
 
   // Swapped for the same exercise 2+ sessions running → offer to make it
   // permanent. Stays hidden if today is subbed for something else.
@@ -537,14 +541,33 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
             </button>
           )}
 
-          {effectivePrev?.note && (
+          {(effectivePrev?.note || prevRating) && (
             <div style={{ background:"#f9fafb", border:"1px solid #eeeeee", borderRadius:8, padding:"9px 11px", marginBottom:8 }}>
-              <div style={{ fontSize:10, fontWeight:700, color:"#aaa", letterSpacing:"0.07em", marginBottom:4 }}>LAST SESSION NOTE</div>
-              <div style={{ fontSize:12, color:"#555", lineHeight:1.55, fontStyle:"italic" }}>{effectivePrev.note}</div>
+              <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:effectivePrev?.note ? 4 : 0 }}>
+                <div style={{ fontSize:10, fontWeight:700, color:"#aaa", letterSpacing:"0.07em" }}>LAST SESSION{effectivePrev?.note ? " NOTE" : ""}</div>
+                {prevRating && <div style={{ fontSize:11, fontWeight:800, color:"#555" }}>{prevRating}/5 · {ratingLabel(prevRating)}{effectivePrev?.rating ? "" : " (workout)"}</div>}
+              </div>
+              {effectivePrev?.note && <div style={{ fontSize:12, color:"#555", lineHeight:1.55, fontStyle:"italic" }}>{effectivePrev.note}</div>}
             </div>
           )}
           {!readOnly && (
-            <textarea value={entry?.note||""} onChange={e=>onChange({...entry, sets, note:e.target.value})} placeholder="Session note..." rows={2} style={{ ...inp, resize:"none", fontFamily:"inherit", fontSize:12 }} />
+            <>
+              <textarea value={entry?.note||""} onChange={e=>onChange({...entry, sets, note:e.target.value})} placeholder="Session note..." rows={2} style={{ ...inp, resize:"none", fontFamily:"inherit", fontSize:12 }} />
+              {/* Optional: how this one exercise went, separate from the workout. */}
+              <div style={{ display:"flex", alignItems:"center", gap:6, marginTop:8 }}>
+                <span style={{ fontSize:10, fontWeight:800, color:"#aaa", letterSpacing:"0.06em", marginRight:2 }}>RATE IT</span>
+                {RATINGS.map(r => {
+                  const on = entry?.rating === r.value;
+                  return (
+                    <button key={r.value} title={r.label} onClick={() => onChange({ ...entry, sets, rating: on ? null : r.value })}
+                      style={{ width:30, height:30, borderRadius:"50%", border:`1.5px solid ${on ? "#0a0a0a" : "#e5e5e5"}`, background:on ? "#0a0a0a" : "#fff", color:on ? "#fff" : "#888", fontSize:12, fontWeight:800, fontFamily:"inherit", cursor:"pointer", padding:0 }}>
+                      {r.value}
+                    </button>
+                  );
+                })}
+                <span style={{ fontSize:10, color:"#aaa", marginLeft:2 }}>{entry?.rating ? ratingLabel(entry.rating) : "optional"}</span>
+              </div>
+            </>
           )}
         </div>
       )}
