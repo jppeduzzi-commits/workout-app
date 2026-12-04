@@ -41,6 +41,7 @@ export const EXPLAINED_MAX_RATING = 2;
 // ── Training phases (optional; Settings → Training phases) ──────────────────
 // phases: [{ phase: "cut"|"maintain"|"gain"|"deload", start: "M/D/YY",
 //            weeks?: number, pct?: number (deload, % of working weight) }]
+// A { phase: "none", start } entry ends whatever was running.
 export const PHASES = [
   { key: "cut",      label: "Cut",      verb: "Cutting" },
   { key: "maintain", label: "Maintain", verb: "Maintaining" },
@@ -73,7 +74,7 @@ export function phaseAt(phases, t) {
     if (cur && cur.phase !== "deload") before = cur;
     cur = p;
   });
-  if (!cur) return null;
+  if (!cur || cur.phase === "none") return null; // "none" = phase ended early
   const end = phaseEnd(cur);
   if (end !== null && t >= end) {
     if (cur.phase === "deload" && before && (phaseEnd(before) === null || t < phaseEnd(before))) return before;
@@ -385,7 +386,7 @@ export function deloadTarget(a, pct) {
 // and lifts falling faster than FAST_DROP_WEEKLY. analyses: [{ name, a }].
 export function phaseOverview(analyses, phase) {
   const start = parseDate(phase.start);
-  const end = phaseEnd(phase) ?? Infinity;
+  const end = phase.endT ?? phaseEnd(phase) ?? Infinity; // endT: cut short by the next phase
   const inside = p => p.t >= start && p.t < end;
   const rows = [];
   const ratings = new Map();
