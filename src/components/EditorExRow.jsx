@@ -130,6 +130,13 @@ export default function EditorExRow({ ex, onUpdate, onDelete, onGripStart, elRef
               <input type="checkbox" checked={ex.hasDrop} onChange={e=>onUpdate({...ex, hasDrop:e.target.checked})} style={{ width:15, height:15 }} />
               <span style={{ fontSize:12, color:"#888", fontWeight:600 }}>Include drop set</span>
             </label>
+            {ex.hasDrop && (
+              <label style={{ display:"flex", alignItems:"center", gap:6, gridColumn:"1/-1", fontSize:12, color:"#888", fontWeight:600 }}>
+                Drop weight by
+                <input type="number" inputMode="numeric" value={ex.dropPct ?? 50} onChange={e=>onUpdate({...ex, dropPct: e.target.value === "" ? null : Number(e.target.value)})} style={{ ...inp, width:64, padding:"5px 8px" }} />
+                %
+              </label>
+            )}
             <div style={{ gridColumn:"1/-1" }}>
               <label style={{ fontSize:10, color:"#bbb", fontWeight:700, display:"block", marginBottom:4 }}>NOTES</label>
               <textarea value={ex.notes} onChange={e=>onUpdate({...ex, notes:e.target.value})} rows={2} style={{ ...inp, resize:"none", fontFamily:"inherit", fontSize:12 }} placeholder="Cues or instructions..." />

@@ -83,6 +83,13 @@ export default function AddModal({ onAdd, onClose, findExerciseCandidates, onSav
         <input type="checkbox" checked={ex.hasDrop} onChange={e=>setEx(x=>({...x, hasDrop:e.target.checked}))} style={{ width:15, height:15 }} />
         <span style={{ fontSize:13, color:"#888", fontWeight:600 }}>Include a drop set</span>
       </label>
+      {ex.hasDrop && (
+        <label style={{ display:"flex", alignItems:"center", gap:6, marginTop:8, fontSize:13, color:"#888", fontWeight:600 }}>
+          Drop weight by
+          <input type="number" inputMode="numeric" value={ex.dropPct ?? 50} onChange={e=>setEx(x=>({...x, dropPct: e.target.value === "" ? null : Number(e.target.value)}))} style={{ ...inp, width:64, padding:"5px 8px" }} />
+          %
+        </label>
+      )}
     </div>,
     <div>
       <div style={{ fontSize:15, fontWeight:800, marginBottom:4, color:"#0a0a0a" }}>How is it tracked?</div>

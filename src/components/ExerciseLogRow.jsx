@@ -230,14 +230,20 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
       : {bw:!!last?.bw, level:last?.bw ? last.level || null : null, variation:last?.bw ? last.variation || null : null, weight:"", perf:"", rir:null, reps:""};
     onChange({...entry, sets:[...sets, newRow]});
   };
+  // How much a drop set drops the weight: changed on the spot in this card,
+  // else the program's setting for the exercise, else 50%.
+  const dropPct = (() => {
+    const v = parseFloat(entry?.dropPct ?? ex.dropPct);
+    return v > 0 && v < 100 ? v : 50;
+  })();
+  const dropWeight = w => (w > 0 ? roundTo(w * (1 - dropPct / 100), 2.5) : null);
   // Tacks on an extra set flagged as a drop set, decided in the moment rather
   // than planned on the exercise ahead of time (that's ex.hasDrop). Prefills
-  // ~50% of the last set's weight as a starting point, same convention as the
-  // static drop set's "50% weight, go to failure" guidance below.
+  // the last set's weight minus the drop %.
   const addDropSet = () => {
     const last = sets[sets.length - 1];
     const lastWeight = last && !last.bw ? parseFloat(last.weight) : NaN;
-    const prefillWeight = !isNaN(lastWeight) && lastWeight > 0 ? String(roundTo(lastWeight * 0.5, 2.5)) : "";
+    const prefillWeight = !isNaN(lastWeight) && lastWeight > 0 ? String(dropWeight(lastWeight)) : "";
     // Bodyweight: there's no weight to drop, so drop a level instead (feet
     // off the box, bar higher…). Each further drop goes one level easier.
     // Level-chip rows drop a level and shed any added weight.
@@ -531,6 +537,7 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
                 const suggestion = !isDrop ? getSuggestion(i) : null;
                 return (
                   <SetRow key={i} s={s} i={i} isDrop={isDrop} track={track} readOnly={readOnly}
+                    weightHint={isDrop && !bwMode && i > 0 && !sets[i-1]?.bw ? dropWeight(parseFloat(sets[i-1]?.weight)) : null}
                     effortScale={showEffort ? effortScale : "none"}
                     suggestion={suggestion}
                     estimate={showEstimates && !suggestion && !bwMode ? estimateSet(sets, prevSets, i, ex) : null}
@@ -548,7 +555,7 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
 
           {(ex.hasDrop || sets.some(s => s.isDropSet)) && (
             <div style={{ background:"#fffbeb", border:"1px solid #fde68a", borderRadius:7, padding:"6px 10px", fontSize:11, color:"#92400e", marginBottom:8 }}>
-              ↓ Drop set = {sets.some(s => s.isDropSet && s.bw) ? "drop a level (easier version), go to failure" : "50% weight, go to failure"}
+              ↓ Drop set = {sets.some(s => s.isDropSet && s.bw) ? "drop a level (easier version), go to failure" : `drop the weight ${dropPct}%, go to failure`}
             </div>
           )}
 
@@ -558,9 +565,19 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
                 + Add set
               </button>
               {!ex.isSuperset && (
-                <button onClick={addDropSet} style={{ flex:1, padding:8, background:"transparent", border:"1.5px dashed #fde68a", borderRadius:8, color:"#b45309", fontSize:12, fontFamily:"inherit", fontWeight:600, cursor:"pointer" }}>
-                  ↓ Add drop set
-                </button>
+                <div style={{ flex:1, display:"flex", border:"1.5px dashed #fde68a", borderRadius:8, overflow:"hidden" }}>
+                  <button onClick={addDropSet} style={{ flex:1, padding:8, background:"transparent", border:"none", color:"#b45309", fontSize:12, fontFamily:"inherit", fontWeight:600, cursor:"pointer" }}>
+                    ↓ Add drop set
+                  </button>
+                  {/* How much this drop takes off — defaults to the program's setting. */}
+                  <label style={{ display:"flex", alignItems:"center", gap:2, padding:"0 8px", borderLeft:"1px dashed #fde68a", color:"#b45309", fontSize:11, fontWeight:700 }}>
+                    −
+                    <input type="number" inputMode="numeric" value={entry?.dropPct ?? ex.dropPct ?? 50}
+                      onChange={e => onChange({ ...entry, sets, dropPct: e.target.value })}
+                      style={{ width:30, border:"none", background:"transparent", color:"#b45309", fontSize:12, fontWeight:800, fontFamily:"inherit", textAlign:"right", padding:0, outline:"none" }} />
+                    %
+                  </label>
+                </div>
               )}
             </div>
           )}

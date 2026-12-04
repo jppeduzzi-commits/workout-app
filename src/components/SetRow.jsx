@@ -3,7 +3,7 @@ import { inp } from "../constants";
 import BWPicker from "./BWPicker";
 import BWLevelCell from "./BWLevelCell";
 
-export default function SetRow({ s, i, isDrop, track, readOnly, onUpdate, onToggleBW, onPickBW, onDelete, bwMode, effortScale, suggestion, estimate, savedNames }) {
+export default function SetRow({ s, i, isDrop, track, readOnly, onUpdate, onToggleBW, onPickBW, onDelete, bwMode, weightHint, effortScale, suggestion, estimate, savedNames }) {
   const rowBg     = isDrop ? "#fffbeb" : "#f8f8f8";
   const rowBorder = isDrop ? "1px solid #fde68a" : "1px solid #e8e8e8";
   const [offset, setOffset] = useState(0);
@@ -58,7 +58,7 @@ export default function SetRow({ s, i, isDrop, track, readOnly, onUpdate, onTogg
               <BWLevelCell level={s.level} variation={s.variation} weight={s.weight} saved={savedNames} readOnly={readOnly} bg={rowBg} border={rowBorder}
                 onLevel={onPickBW} onWeight={v => onUpdate("weight", v)} />
             ) : (
-            <BWPicker bw={s.bw} level={s.level} variation={s.variation} weight={s.weight} readOnly={readOnly} bg={rowBg} border={rowBorder}
+            <BWPicker bw={s.bw} level={s.level} variation={s.variation} weight={s.weight} weightHint={weightHint} readOnly={readOnly} bg={rowBg} border={rowBorder}
               saved={savedNames}
               onToggleBW={onToggleBW}
               onWeight={v => onUpdate("weight", v)}
