@@ -1,10 +1,10 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { TODAY, TODAYFMT, fmtDate, parseDateStr, AUTO_LOG_HOURS, copy, inferMuscleGroup, resolveMuscleGroup, inferAlsoWorks } from "../constants";
 import { sumReps, bwSavedNames } from "../utils";
-import { analyzeExercise, annotateGroupPositions } from "../progress";
+import { analyzeExercise, annotateGroupPositions, bestScoreOf } from "../progress";
 import { phaseProgress, phaseLine } from "./PhasesCard";
 import { RATINGS, ratingFields } from "../ratings";
-import { fbLoadSessions, fbSaveSessions, fbLoadDraft, fbSaveDraft, fbClearDraft, fbAppendExerciseLog, fbRecordSubUsage } from "../db";
+import { fbLoadSessions, fbSaveSessions, fbLoadDraft, fbSaveDraft, fbClearDraft, fbAppendExerciseLog, fbRecordSubUsage, fbPostCommunity } from "../db";
 import ExerciseLogRow from "./ExerciseLogRow";
 import AnalysisScreen from "./AnalysisScreen";
 import AddModal from "./AddModal";
@@ -15,7 +15,7 @@ const newestFirst = log => (log || []).map((e, i) => ({ e, i }))
   .sort((a, b) => ((parseDateStr(b.e.date)?.getTime() || 0) - (parseDateStr(a.e.date)?.getTime() || 0)) || (b.i - a.i))
   .map(x => x.e);
 
-export default function WorkoutScreen({ userName, splitId, program, days, onBack, initDay, effortScale, autoLog, exerciseCatalog, splits, findExerciseCandidates, onSaveExercise, onCorrectExerciseLog, onRefreshCatalog, onAddExerciseToDay, onReorderDay, onReplaceExercise, bodyweights, phases, classifyNewExercise, exerciseNameOptions }) {
+export default function WorkoutScreen({ userName, splitId, program, days, onBack, initDay, effortScale, autoLog, exerciseCatalog, splits, findExerciseCandidates, onSaveExercise, onCorrectExerciseLog, onRefreshCatalog, onAddExerciseToDay, onReorderDay, onReplaceExercise, bodyweights, phases, community, splitName, classifyNewExercise, exerciseNameOptions }) {
   const [activeDay, setActiveDay] = useState(initDay);
   const [sessions, setSessions] = useState([]);
   const [current, setCurrent] = useState({});
@@ -104,6 +104,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
           if (!targetId) return;
           fbAppendExerciseLog(userName, targetId, { date: dateStr, splitId, dayKey: activeDay, exerciseIndex: index, ...(autoCtx[ex.id] || {}), sets: entry.sets, note: entry.note || null, ...ratingFields(entry, null), isSub: entry.isSub || false, subName: entry.subName || null, repCounter: entry.repCounter || false, repGoal: entry.repCounter ? (entry.repGoal || null) : null, repTotal: entry.repCounter ? sumReps(entry.sets) : null });
         });
+        postToCommunity(doneOrder, draftEntries, dateStr, null);
         setSessions(nextSessions);
         const hoursAgo = Math.round((Date.now() - savedAt) / 3600000);
         setAutoLoggedMsg(`✓ Auto-logged ${activeDay} from ${hoursAgo}h ago`);
@@ -252,6 +253,28 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
 
   // Where each exercise sat in today's workout, in the order actually done:
   // { order, group, groupPos } — saved with its history entry.
+  // Community post for a logged workout (only when sharing — Settings →
+  // Community). Each exercise: its sets, and whether it beat last time on the
+  // same score the PR tag uses. No undefined values (Firestore rejects them).
+  const postToCommunity = (exList, entries, dateStr, rating) => {
+    if (!community) return;
+    const exercises = [];
+    exList.forEach(ex => {
+      const e = entries[ex.id];
+      const sets = (e?.sets || []).filter(st => String(st.perf || "").trim() !== "")
+        .map(st => ({ w: st.weight || null, r: String(st.perf), bw: !!st.bw, lvl: st.level || null }));
+      if (!sets.length) return;
+      const targetId = e.subExerciseId || ex.exerciseId;
+      const prog = progressById[targetId];
+      const series = prog?.weightedSeries || [];
+      const prev = series.length ? series[series.length - 1].score : null;
+      const today = bestScoreOf(e.sets, { trackingType: ex.trackingType, fillRIR: prog?.fillRIR ?? 1, bodyLbs: prog?.combinedBodyweight ? prog.currentBodyLbs : null });
+      exercises.push({ name: String((e.isSub && e.subName) || ex.name || "").trim(), sets, pr: !!(today && prev > 0 && today.score > prev), rating: e.rating || null });
+    });
+    if (!exercises.length) return;
+    fbPostCommunity({ name: userName, ts: Date.now(), date: dateStr, split: splitName || null, day: curDay?.label || activeDay, rating: rating || null, exercises });
+  };
+
   const workoutContext = (exList, entries) => {
     const worked = {}, out = {};
     exList.forEach((ex, order) => {
@@ -384,6 +407,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
 
     // Reload history once it's saved, so "last time" shows this session now.
     Promise.all(appends).then(() => onRefreshCatalog?.());
+    postToCommunity(orderedExercises, current, date, rating);
     setSessions(next); setCurrent({}); setExtraExercises([]); setOrder(null);
     setSaving(false); setSaved(true);
     setTimeout(() => setSaved(false), 2500);

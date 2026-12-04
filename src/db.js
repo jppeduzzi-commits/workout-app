@@ -1,5 +1,5 @@
 import { db } from "./firebase";
-import { doc, getDoc, getDocFromServer, setDoc, getDocs, deleteDoc, collection, query, where, documentId, arrayUnion, increment, writeBatch } from "firebase/firestore";
+import { doc, getDoc, getDocFromServer, setDoc, getDocs, deleteDoc, collection, query, where, documentId, arrayUnion, increment, writeBatch, addDoc, orderBy, limit } from "firebase/firestore";
 import { copy, slugify, titleCase, newSplitId } from "./constants";
 
 // Primary data key is the user's canonical NAME, not Firebase UID.
@@ -40,7 +40,8 @@ export async function fbLoadSplitsForUser(name) {
       return {
         splits,
         activeSplitId: meta.activeSplitId || splits[0]?.id || null,
-        settings: { effortScale: meta.effortScale || (meta.showRIR === false ? "none" : "rir"), autoLog: meta.autoLog !== false, bodyweights: Array.isArray(meta.bodyweights) ? meta.bodyweights : [], phasesOn: meta.phasesOn === true, phases: Array.isArray(meta.phases) ? meta.phases : [] },
+        settings: { effortScale: meta.effortScale || (meta.showRIR === false ? "none" : "rir"), autoLog: meta.autoLog !== false, bodyweights: Array.isArray(meta.bodyweights) ? meta.bodyweights : [], phasesOn: meta.phasesOn === true, phases: Array.isArray(meta.phases) ? meta.phases : [],
+          communityOn: meta.communityOn !== false, communityNoticeSeen: meta.communityNoticeSeen === true },
       };
     }
 
@@ -328,6 +329,30 @@ export async function fbOffloadSplit(name, splitId) {
     const prevSharedFrom = snap.exists() ? snap.data().sharedFrom : null;
     await setDoc(doc(db, "programs", can(name), "splits", splitId), { sharedFrom: null, offloadedFrom: prevSharedFrom || true }, { merge: true });
   } catch(e) { console.error(e); }
+}
+
+// ── Community feed — one shared collection of logged-workout posts ──────────
+//   community/{autoId} → { name, ts, date, split, day, rating, exercises: [
+//     { name, sets: [{ w, r, bw, lvl }], pr } ] }
+// Posted when a workout is logged, only for people sharing (Settings →
+// Community, on by default). Going private deletes your posts.
+
+export async function fbPostCommunity(post) {
+  try { await addDoc(collection(db, "community"), { ...post, name: can(post.name) }); } catch(e) { console.error("fbPostCommunity:", e); }
+}
+
+export async function fbLoadCommunity(max = 60) {
+  try {
+    const snap = await getDocs(query(collection(db, "community"), orderBy("ts", "desc"), limit(max)));
+    return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  } catch(e) { console.error("fbLoadCommunity:", e); return []; }
+}
+
+export async function fbDeleteCommunityPostsBy(name) {
+  try {
+    const snap = await getDocs(query(collection(db, "community"), where("name", "==", can(name))));
+    await Promise.all(snap.docs.map(d => deleteDoc(d.ref)));
+  } catch(e) { console.error("fbDeleteCommunityPostsBy:", e); }
 }
 
 // ── Username registry (optional, for future features) ─────────────────────────

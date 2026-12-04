@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { titleCase } from "../constants";
 
-export default function HomeScreen({ userName, splits, activeSplitId, loadingSplits, onSelectSplit, onCreateSplit, onSettings, onPerformance, onDeleteSplit, onRefresh, sharedNotice, onDismissSharedNotice }) {
+export default function HomeScreen({ userName, splits, activeSplitId, loadingSplits, onSelectSplit, onCreateSplit, onSettings, onPerformance, onCommunity, communityNotice, onDismissCommunityNotice, onDeleteSplit, onRefresh, sharedNotice, onDismissSharedNotice }) {
   const [showNew, setShowNew] = useState(false);
   const [newName, setNewName] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(null);
@@ -39,6 +39,12 @@ export default function HomeScreen({ userName, splits, activeSplitId, loadingSpl
           </div>
         </div>
 
+        {communityNotice && (
+          <div style={{ background:"#eff6ff", border:"1px solid #bfdbfe", borderRadius:12, padding:"10px 12px", marginBottom:12 }}>
+            <div style={{ fontSize:12, color:"#1d4ed8", fontWeight:700, lineHeight:1.45 }}>👥 New: Community. Workouts you log now show on the Community page for others using the app. You can go private anytime in Settings.</div>
+            <button onClick={onDismissCommunityNotice} style={{ marginTop:6, background:"none", border:"none", padding:0, color:"#1d4ed8", fontSize:12, fontWeight:800, cursor:"pointer", fontFamily:"inherit" }}>Got it</button>
+          </div>
+        )}
         {sharedNotice && (
           <div onClick={onDismissSharedNotice} style={{ background:"#fffbeb", border:"1px solid #fde68a", borderRadius:12, padding:"10px 14px", fontSize:12, color:"#92400e", marginBottom:16, cursor:"pointer" }}>
             {sharedNotice}
@@ -116,6 +122,12 @@ export default function HomeScreen({ userName, splits, activeSplitId, loadingSpl
           style={{ display:"block", width:"100%", marginTop:16, padding:"16px 18px", background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:16, cursor:"pointer", textAlign:"left", fontFamily:"inherit" }}>
           <div style={{ fontSize:14, fontWeight:800, color:"#0a0a0a" }}>📊 Performance</div>
           <div style={{ fontSize:12, color:"#bbb", marginTop:3 }}>PR board · 1RM calculator</div>
+        </button>
+
+        <button onClick={onCommunity}
+          style={{ display:"block", width:"100%", marginTop:10, padding:"16px 18px", background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:16, cursor:"pointer", textAlign:"left", fontFamily:"inherit" }}>
+          <div style={{ fontSize:14, fontWeight:800, color:"#0a0a0a" }}>👥 Community</div>
+          <div style={{ fontSize:12, color:"#bbb", marginTop:3 }}>See everyone's latest workouts</div>
         </button>
 
       </div>

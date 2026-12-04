@@ -11,8 +11,9 @@ import {
   fbPushSplitToUser, fbRegisterUsername,
   fbMigrateExerciseCatalog, fbLoadExerciseCatalog, fbSaveExercise, fbSetExerciseLog, fbDeleteExercise,
   fbLoadSplitFresh, fbOffloadSplit,
-  fbLoadExerciseDatabase, fbUpsertExerciseDatabaseEntry,
+  fbLoadExerciseDatabase, fbUpsertExerciseDatabaseEntry, fbDeleteCommunityPostsBy,
 } from "./db";
+import CommunityScreen from "./components/CommunityScreen";
 import OnboardScreen from "./components/OnboardScreen";
 import HomeScreen from "./components/HomeScreen";
 import SettingsScreen from "./components/SettingsScreen";
@@ -31,7 +32,7 @@ export default function App() {
   const [userName, setUserName]           = useState(null);
   const [splits, setSplits]               = useState([]);
   const [activeSplitId, setActiveSplitId] = useState(null);
-  const [settings, setSettings]           = useState({ effortScale: "rir", autoLog: true, bodyweights: [], phasesOn: false, phases: [] });
+  const [settings, setSettings]           = useState({ effortScale: "rir", autoLog: true, bodyweights: [], phasesOn: false, phases: [], communityOn: true, communityNoticeSeen: false });
   const [loadingSplits, setLoadingSplits] = useState(false);
   const [activeDay, setActiveDay]         = useState(null);
   const [exerciseCatalog, setExerciseCatalog] = useState([]);
@@ -433,6 +434,8 @@ export default function App() {
     const next = { ...settings, [key]: val };
     setSettings(next);
     fbSaveUserMeta(userName, { [key]: val });
+    // Going private takes your workouts off the Community page.
+    if (key === "communityOn" && val === false) fbDeleteCommunityPostsBy(userName);
   };
 
   const handlePushSplitToUser = async (targetName, split) => {
@@ -468,6 +471,9 @@ export default function App() {
         onCreateSplit={name => { handleCreateSplit(name); setScreen("dayselect"); }}
         onSettings={() => setScreen("settings")}
         onPerformance={() => setScreen("performance")}
+        onCommunity={() => setScreen("community")}
+        communityNotice={settings.communityOn !== false && !settings.communityNoticeSeen}
+        onDismissCommunityNotice={() => handleUpdateSetting("communityNoticeSeen", true)}
         onDeleteSplit={handleDeleteSplit}
         onRefresh={handleRefresh}
         sharedNotice={sharedNotice}
@@ -506,6 +512,13 @@ export default function App() {
         onShareSplit={handlePushSplitToUser}
         onOffloadSplit={handleOffloadSplit}
       />
+    </div>
+  );
+
+  if (screen === "community") return (
+    <div style={{ height:"100dvh" }}>{font}
+      <CommunityScreen userName={userName} sharing={settings.communityOn !== false}
+        onBack={() => setScreen("home")} onOpenSettings={() => setScreen("settings")} />
     </div>
   );
 
@@ -560,6 +573,8 @@ export default function App() {
           onReorderDay={handleReorderDay}
           bodyweights={settings.bodyweights || []}
           phases={settings.phasesOn ? (settings.phases || []) : []}
+          community={settings.communityOn !== false}
+          splitName={activeSplit?.name || null}
           onReplaceExercise={handleReplaceExercise}
           classifyNewExercise={classifyNewExercise}
           exerciseNameOptions={exerciseNameOptions}

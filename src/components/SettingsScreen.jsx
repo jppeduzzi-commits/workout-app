@@ -85,6 +85,18 @@ export default function SettingsScreen({ userName, settings, onUpdate, onBack, o
           )}
         </div>
 
+        <div style={{ background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:12, padding:16, marginBottom:12 }}>
+          <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:10 }}>
+            <div>
+              <div style={{ fontSize:13, fontWeight:700, color:"#0a0a0a" }}>Share on Community</div>
+              <div style={{ fontSize:11, color:"#bbb", marginTop:2, lineHeight:1.4 }}>Your logged workouts show on the Community page. Turning this off makes you private and removes your posts.</div>
+            </div>
+            <div onClick={() => onUpdate("communityOn", settings.communityOn === false)} style={{ width:44, height:24, borderRadius:12, background:settings.communityOn !== false ? "#16a34a" : "#e8e8e8", position:"relative", cursor:"pointer", transition:"background .2s", flexShrink:0 }}>
+              <div style={{ position:"absolute", top:3, left:settings.communityOn !== false ? 22 : 3, width:18, height:18, borderRadius:"50%", background:"#fff", transition:"left .2s", boxShadow:"0 1px 3px rgba(0,0,0,0.2)" }} />
+            </div>
+          </div>
+        </div>
+
         <BodyweightCard bodyweights={settings.bodyweights || []} onSave={list => onUpdate("bodyweights", list)} />
 
         <PhasesCard on={!!settings.phasesOn} phases={settings.phases || []} onToggle={v => onUpdate("phasesOn", v)} onSavePhases={list => onUpdate("phases", list)}
