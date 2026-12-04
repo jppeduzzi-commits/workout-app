@@ -7,6 +7,17 @@ and (later) the rate of progression. A guideline for one person to interpret,
 not a safe/unsafe verdict. The app covers strength, hypertrophy (mostly 8–15
 reps, often to failure), calisthenics and circuits, so nothing assumes one style.
 
+## Where we left off (2026-12-03, end of day)
+
+- Live on main: Phase 1 (scores, status, chart), ratings (1–5 after Log
+  session + per exercise), body weight setting, bodyweight kinds and the
+  level chip + weight box.
+- Open question: a Pullups entry logged 12/3/26 (Calisthenics · Upper,
+  rated 5/5) — real or a preview test? Remove only if the user says test.
+- The user has more changes to describe next session — ask for them first.
+- Then: training phases (2c), then rate of progression (2d).
+- Optional, recommended: daily Firestore backup.
+
 ## Hard rules
 
 - **Computed only.** Never change stored data, never migrate, never write to
