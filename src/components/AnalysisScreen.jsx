@@ -56,7 +56,7 @@ export default function AnalysisScreen({ ex, log, onBack }) {
   }
 
   // Bodyweight sets grouped by progression (knees, incline, decline…), with
-  // the best reps for each, listed easiest → hardest.
+  // the best reps for each, in level order (Standard, Easy, Medium, Hard).
   const bwProgress = [];
   if (isReps && !pairWithReps) {
     const byVar = {};
@@ -146,7 +146,7 @@ export default function AnalysisScreen({ ex, log, onBack }) {
           <>
             {bwProgress.length > 0 && (
               <div style={{ background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:14, padding:16, marginBottom:14 }}>
-                <div style={{ fontSize:10, color:"#bbb", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:10 }}>Bodyweight progressions · easier → harder</div>
+                <div style={{ fontSize:10, color:"#bbb", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:10 }}>Bodyweight levels</div>
                 {bwProgress.map((v, i) => (
                   <div key={v.key} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"8px 0", borderBottom:i < bwProgress.length-1 ? "1px solid #f0f0f0" : "none" }}>
                     <div>
