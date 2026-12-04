@@ -333,7 +333,7 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
                 {cardStatus && <Tag color={STATUS_COLORS[cardStatus.dir].color} bg={STATUS_COLORS[cardStatus.dir].bg}>{statusText(cardStatus)}</Tag>}
                 <span style={{ fontSize:11, color:"#999", lineHeight:1.4 }}>
                   {cardStatus
-                    ? <>Best set each session, as one comparable score{rateText ? ` · ${rateText}` : ""} · <span style={{ color:"#2563eb", fontWeight:700 }}>{showStatus ? "hide numbers" : "show numbers"}</span></>
+                    ? <>Best set each session, as one comparable score{rateText ? ` · ${rateText}` : ""}{progress.days ? ` · done on ${progress.days.join(" & ")}` : ""} · <span style={{ color:"#2563eb", fontWeight:700 }}>{showStatus ? "hide numbers" : "show numbers"}</span></>
                     : progress.addedLoad && !progress.combinedBodyweight && progress.sessions[progress.sessions.length - 1]?.top
                       ? "Progress: weighted sets here count only the added weight. Add your body weight in Settings to get a status."
                       : `Progress: best set each session, as one comparable score. Status after ${MIN_SESSIONS + 1} sessions.`}

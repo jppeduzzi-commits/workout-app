@@ -1,4 +1,4 @@
-import { STATUS_BAND, BW_STATUS_REPS, ZONE_LABELS, loadText } from "../progress";
+import { STATUS_BAND, BW_STATUS_REPS, ZONE_LABELS, loadText, positionText, phaseInfo, MIN_SESSIONS } from "../progress";
 import { fmtDate } from "../constants";
 import { bwLevel } from "../utils";
 
@@ -37,7 +37,7 @@ export default function StatusDetails({ status }) {
   const row = (p, strong) => (
     <div key={p.date} style={{ marginTop:4 }}>
       <div style={{ display:"flex", justifyContent:"space-between", gap:8, fontSize:11, color:"#333", fontWeight:strong ? 800 : 500 }}>
-        <span>{when(p.date)} · {setText(status, p)}{p.rating ? ` · ${p.rating}/5 ${ratingLabel(p.rating)}` : ""}</span>
+        <span>{when(p.date)}{p.dayKey ? ` · ${p.dayKey}` : ""} · {setText(status, p)}{p.rating ? ` · ${p.rating}/5 ${ratingLabel(p.rating)}` : ""}</span>
         <span>{valueText(status, p)}</span>
       </div>
       {p.notes.map((n, i) => <div key={i} style={{ fontSize:10, color:"#777", fontStyle:"italic" }}>Note: "{n}"</div>)}
@@ -53,13 +53,25 @@ export default function StatusDetails({ status }) {
       </div>
       <div style={{ fontSize:10, fontWeight:800, color:"#999", letterSpacing:"0.06em" }}>LATEST SESSION</div>
       {row(status.latestPoint, true)}
-      <div style={{ fontSize:10, fontWeight:800, color:"#999", letterSpacing:"0.06em", marginTop:8 }}>COMPARED WITH THE MIDDLE OF THESE 3</div>
+      {status.dir === "building" ? (
+        <div style={{ fontSize:11, color:"#333", marginTop:8, lineHeight:1.45 }}>
+          <strong>Building a baseline ({status.buildingCount} of {MIN_SESSIONS}).</strong> This was your {status.position || "lift"} — it's only compared with other sessions where it was the {status.position || "same position"}, and there aren't {MIN_SESSIONS} of those yet. New split or new order? This fills in as you log.
+          {status.basePoints.map(p => row(p, false))}
+        </div>
+      ) : <>
+      <div style={{ fontSize:10, fontWeight:800, color:"#999", letterSpacing:"0.06em", marginTop:8 }}>COMPARED WITH THE MIDDLE OF THESE 3{status.position ? ` — EACH ALSO YOUR ${status.position.toUpperCase()}` : ""}</div>
       <div style={{ fontSize:9, color:"#aaa" }}>Sessions you rated 1–2 are skipped here.</div>
       {status.basePoints.map(p => row(p, false))}
       <div style={{ fontSize:11, color:"#333", marginTop:8, lineHeight:1.45 }}>
         Middle value {weighted ? Math.round(status.base) : `${status.base} reps`} → latest is <strong>{change}</strong>, {verdict}
         {" "}Band is {band}.
       </div>
+      {status.baselinePhases?.length > 0 && (
+        <div style={{ fontSize:10, color:"#7c3aed", marginTop:4 }}>
+          The sessions compared with were during your {status.baselinePhases.map(ph => phaseInfo(ph)?.label.toLowerCase() || ph).join(" / ")} phase{status.latestPhase ? `; this one was during your ${phaseInfo(status.latestPhase)?.label.toLowerCase()}` : ""}.
+        </div>
+      )}
+      </>}
       {weighted && status.latestPoint.set.zone && (
         <div style={{ fontSize:10, color:"#999", marginTop:4 }}>Latest is a "{ZONE_LABELS[status.latestPoint.set.zone]}" number — compare it only within this exercise.</div>
       )}

@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { calc1RM, calcNextSession, effortToRIR, bwLabel, bwLevel, bwLevelIndex } from "../utils";
 import { PCTS, TRACK, fmtDate, parseDateStr, inp } from "../constants";
-import { analyzeExercise, bestScoreOf, bodyweightAt, loadText, parseDate, phaseEnd, phaseInfo, statusText, STATUS_COLORS, ZONE_LABELS, ROLLING_WINDOW, MIN_SESSIONS } from "../progress";
+import { analyzeExercise, bestScoreOf, bodyweightAt, loadText, parseDate, phaseEnd, phaseInfo, positionText, statusText, STATUS_COLORS, ZONE_LABELS, ROLLING_WINDOW, MIN_SESSIONS } from "../progress";
 import ProgressChart, { LEVEL_CHART_COLORS } from "./ProgressChart";
 import StatusDetails from "./StatusDetails";
 import { ratingLabel } from "../ratings";
@@ -113,6 +113,7 @@ export default function AnalysisScreen({ ex, log, bodyweights, phases, onBack })
     lines: [
       `Top set: ${p.top.bodyLbs ? loadText(p.top) : `${lbs(p.top.weight)}lbs × ${p.top.reps}`} @ RIR ${p.top.rir}${p.top.estimated ? " (est.)" : ""}`,
       `${ZONE_LABELS[p.top.zone]}: ${Math.round(p.score)}`,
+      ...((p.dayKey || p.groupPos) ? [[p.dayKey, positionText(p.groupPos, p.group)].filter(Boolean).join(" · ")] : []),
       ...(p.rating ? [`Rated ${p.rating}/5 · ${ratingLabel(p.rating)}`] : []),
       ...(p.notes || []).map(n => `Note: "${n}"`),
     ],
@@ -213,6 +214,7 @@ export default function AnalysisScreen({ ex, log, bodyweights, phases, onBack })
                 <div style={{ fontSize:11, color:"#888", marginTop:-4, marginBottom:10 }}>
                   {weightedPoints.length > 0 ? "Your best set each session, turned into one comparable score." : "Your best reps each session."}
                   {prog.status && " Tap the badge for the numbers."}
+                  {prog.days && <div style={{ marginTop:4, color:"#555" }}>Done on {prog.days.join(" and ")} — each session is compared with others at the same muscle-group position.</div>}
                   {prog.rate && <div style={{ marginTop:4, color:"#555", fontWeight:700 }}>
                     Rate: {prog.rate.pctPerWeek >= 0 ? "+" : ""}{(prog.rate.pctPerWeek * 100).toFixed(1)}% per week {prog.rate.during ? `while ${phaseInfo(prog.rate.during)?.verb.toLowerCase()}` : "over the last 6 weeks"} <span style={{ fontWeight:500, color:"#999" }}>({prog.rate.n} sessions, {prog.rate.from}–{prog.rate.to})</span>
                   </div>}
