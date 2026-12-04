@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { TODAY, TODAYFMT, fmtDate, parseDateStr, AUTO_LOG_HOURS, copy, inferMuscleGroup } from "../constants";
 import { sumReps, bwSavedNames } from "../utils";
-import { analyzeExercise } from "../progress";
+import { analyzeExercise, annotateGroupPositions } from "../progress";
 import { phaseProgress, phaseLine } from "./PhasesCard";
 import { RATINGS, ratingFields } from "../ratings";
 import { fbLoadSessions, fbSaveSessions, fbLoadDraft, fbSaveDraft, fbClearDraft, fbAppendExerciseLog, fbRecordSubUsage } from "../db";
@@ -84,12 +84,19 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
         // Mirror into each exercise's history, same as "Log session" does —
         // auto-logged sessions used to be left out of "last time" and progress.
         // Auto-logged workouts have no workout rating.
-        [...(program[activeDay]?.exercises || []), ...draftExtras].forEach((ex, index) => {
+        const autoList = [...(program[activeDay]?.exercises || []), ...draftExtras];
+        const draftOrder = draft?.order || [];
+        const doneOrder = draftOrder.length ? [...autoList].sort((a, b) => {
+          const ia = draftOrder.indexOf(a.id), ib = draftOrder.indexOf(b.id);
+          return (ia < 0 ? Infinity : ia) - (ib < 0 ? Infinity : ib);
+        }) : autoList;
+        const autoCtx = workoutContext(doneOrder, draftEntries);
+        autoList.forEach((ex, index) => {
           const entry = draftEntries[ex.id];
           if (!entry?.sets?.some(st => st.weight || st.perf || st.weight2 || st.perf2 || st.bw || st.bw2)) return;
           const targetId = entry.subExerciseId || ex.exerciseId;
           if (!targetId) return;
-          fbAppendExerciseLog(userName, targetId, { date: dateStr, splitId, dayKey: activeDay, exerciseIndex: index, sets: entry.sets, note: entry.note || null, ...ratingFields(entry, null), isSub: entry.isSub || false, subName: entry.subName || null, repCounter: entry.repCounter || false, repGoal: entry.repCounter ? (entry.repGoal || null) : null, repTotal: entry.repCounter ? sumReps(entry.sets) : null });
+          fbAppendExerciseLog(userName, targetId, { date: dateStr, splitId, dayKey: activeDay, exerciseIndex: index, ...(autoCtx[ex.id] || {}), sets: entry.sets, note: entry.note || null, ...ratingFields(entry, null), isSub: entry.isSub || false, subName: entry.subName || null, repCounter: entry.repCounter || false, repGoal: entry.repCounter ? (entry.repGoal || null) : null, repTotal: entry.repCounter ? sumReps(entry.sets) : null });
         });
         setSessions(nextSessions);
         const hoursAgo = Math.round((Date.now() - savedAt) / 3600000);
@@ -222,6 +229,27 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     return m;
   }, [exerciseCatalog]);
 
+  // Muscle group of a catalog exercise (its own, else guessed from the name).
+  const groupOf = useCallback(ex => ex?.muscleGroup || inferMuscleGroup(ex?.name || ""), []);
+  // History with each entry's muscle-group position filled in (1st chest…).
+  const annotatedCatalog = useMemo(() => annotateGroupPositions(exerciseCatalog || [], groupOf), [exerciseCatalog, groupOf]);
+  const annotatedById = useMemo(() => Object.fromEntries(annotatedCatalog.map(e => [e.id, e])), [annotatedCatalog]);
+
+  // Where each exercise sat in today's workout, in the order actually done:
+  // { order, group, groupPos } — saved with its history entry.
+  const workoutContext = (exList, entries) => {
+    const counts = {}, out = {};
+    exList.forEach((ex, order) => {
+      const e = entries[ex.id];
+      if (!e?.sets?.some(st => st.weight || st.perf || st.weight2 || st.perf2 || st.bw || st.bw2)) return;
+      const target = catalogById[e.subExerciseId || ex.exerciseId] || { name: e.subName || ex.name, muscleGroup: e.subExerciseId ? null : ex.muscleGroup };
+      const group = groupOf(target);
+      counts[group] = (counts[group] || 0) + 1;
+      out[ex.id] = { order, group, groupPos: counts[group] };
+    });
+    return out;
+  };
+
   // Progress per exercise from its logged history (docs/progression-spec.md).
   // Computed only from completed sessions, so it never changes mid-workout.
   const progressById = useMemo(() => {
@@ -231,9 +259,9 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     Object.values(program || {}).forEach(day => (day?.exercises || []).forEach(x => {
       if (x.exerciseId && x.bodyweightMode && !modeById[x.exerciseId]) modeById[x.exerciseId] = x.bodyweightMode;
     }));
-    (exerciseCatalog || []).forEach(e => { if (e.log?.length) m[e.id] = analyzeExercise({ ...e, bodyweightMode: modeById[e.id] }, { bodyweights, phases }); });
+    annotatedCatalog.forEach(e => { if (e.log?.length) m[e.id] = analyzeExercise({ ...e, bodyweightMode: modeById[e.id] }, { bodyweights, phases }); });
     return m;
-  }, [exerciseCatalog, bodyweights, program, phases]);
+  }, [annotatedCatalog, bodyweights, program, phases]);
   // The running training phase (Settings → Training phases), if any.
   const currentPhase = useMemo(() => phaseProgress(phases || []), [phases]);
 
@@ -320,6 +348,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     // Mirror each logged exercise into the global catalog log, keyed by
     // resolved identity — substitutions redirect to their own exerciseId.
     // Includes anything added mid-session, not just the program's own list.
+    const ctx = workoutContext(orderedExercises, current);
     allExercises.forEach((ex, index) => {
       const entry = current[ex.id];
       if (!entry) return;
@@ -327,7 +356,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       if (!hasData) return;
       const targetId = entry.subExerciseId || ex.exerciseId;
       if (!targetId) return;
-      const logEntry = { date, splitId, dayKey: activeDay, exerciseIndex: index, sets: entry.sets, note: entry.note || null, ...ratingFields(entry, rating), isSub: entry.isSub || false, subName: entry.subName || null, repCounter: entry.repCounter || false, repGoal: entry.repCounter ? (entry.repGoal || null) : null, repTotal: entry.repCounter ? sumReps(entry.sets) : null };
+      const logEntry = { date, splitId, dayKey: activeDay, exerciseIndex: index, ...(ctx[ex.id] || {}), sets: entry.sets, note: entry.note || null, ...ratingFields(entry, rating), isSub: entry.isSub || false, subName: entry.subName || null, repCounter: entry.repCounter || false, repGoal: entry.repCounter ? (entry.repGoal || null) : null, repTotal: entry.repCounter ? sumReps(entry.sets) : null };
       fbAppendExerciseLog(userName, targetId, logEntry);
       // Tally this as a real-world "frequent sub" for the original exercise,
       // so next time it's suggested in the substitution dropdown.
@@ -373,6 +402,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     // oldSession's own extraExercises cover anything that was added when it
     // was originally logged, even if since removed from the current edit.
     const exs = [...allExercises, ...(oldSession.extraExercises || [])].filter((ex, i, arr) => arr.findIndex(e => e.id === ex.id) === i);
+    const ctx = workoutContext(orderedExercises, current);
     const removalsByExId = {};
     const additionsByExId = {};
     exs.forEach((ex, index) => {
@@ -386,7 +416,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
         (removalsByExId[oldTargetId] = removalsByExId[oldTargetId] || []).push({ splitId, dayKey: activeDay, exerciseIndex: index, date: oldSession.date });
       }
       if (newTargetId) {
-        (additionsByExId[newTargetId] = additionsByExId[newTargetId] || []).push({ date: oldSession.date, splitId, dayKey: activeDay, exerciseIndex: index, sets: newEntry.sets, note: newEntry.note || null, ...ratingFields(newEntry, rating), isSub: newEntry.isSub || false, subName: newEntry.subName || null, repCounter: newEntry.repCounter || false, repGoal: newEntry.repCounter ? (newEntry.repGoal || null) : null, repTotal: newEntry.repCounter ? sumReps(newEntry.sets) : null });
+        (additionsByExId[newTargetId] = additionsByExId[newTargetId] || []).push({ date: oldSession.date, splitId, dayKey: activeDay, exerciseIndex: index, ...(ctx[ex.id] || {}), sets: newEntry.sets, note: newEntry.note || null, ...ratingFields(newEntry, rating), isSub: newEntry.isSub || false, subName: newEntry.subName || null, repCounter: newEntry.repCounter || false, repGoal: newEntry.repCounter ? (newEntry.repGoal || null) : null, repTotal: newEntry.repCounter ? sumReps(newEntry.sets) : null });
       }
       // Only tally when the sub actually changed from what was there before —
       // re-saving the same edit repeatedly shouldn't keep inflating the count.
@@ -411,7 +441,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     setTimeout(() => setSaved(false), 2500);
   };
 
-  if (analysisEx) return <AnalysisScreen ex={analysisEx} log={catalogById[analysisEx.exerciseId]?.log || []} bodyweights={bodyweights} phases={phases} onBack={() => setAnalysisEx(null)} />;
+  if (analysisEx) return <AnalysisScreen ex={analysisEx} log={annotatedById[analysisEx.exerciseId]?.log || []} bodyweights={bodyweights} phases={phases} onBack={() => setAnalysisEx(null)} />;
 
   return (
     <div style={{ fontFamily:"Barlow,sans-serif", display:"flex", flexDirection:"column", height:"100dvh" }}>
