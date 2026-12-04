@@ -55,7 +55,7 @@ export default function AnalysisScreen({ ex, log, onBack }) {
     });
   }
 
-  // Bodyweight sets grouped by progression (knees, incline, decline…), with
+  // Bodyweight sets grouped by level and your name for them, with
   // the best reps for each, in level order (Standard, Easy, Medium, Hard).
   const bwProgress = [];
   if (isReps && !pairWithReps) {
