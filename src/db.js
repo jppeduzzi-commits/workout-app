@@ -103,7 +103,8 @@ export async function fbDeleteSplit(name, splitId) {
 export async function fbLoadExerciseCatalog(name) {
   try {
     const snap = await getDocs(collection(db, "programs", can(name), "exercises"));
-    return snap.docs.map(d => d.data());
+    // A document created only by logging has no id field — use the doc's own.
+    return snap.docs.map(d => ({ id: d.id, ...d.data() }));
   } catch(e) { console.error("fbLoadExerciseCatalog:", e); return []; }
 }
 

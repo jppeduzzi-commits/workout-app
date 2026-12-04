@@ -84,8 +84,9 @@ export default function App() {
   // Looks a name up in the shared exercise database (by canonical name or
   // any known alias, case-insensitive) — instant and free, no AI call.
   const lookupSharedDb = (name) => {
-    const q = name.trim().toLowerCase();
-    return exerciseDatabase.find(e => e.name.toLowerCase() === q || (e.aliases || []).some(a => a.toLowerCase() === q)) || null;
+    const q = (name || "").trim().toLowerCase();
+    if (!q) return null;
+    return exerciseDatabase.find(e => (e.name || "").toLowerCase() === q || (e.aliases || []).some(a => (a || "").toLowerCase() === q)) || null;
   };
 
   // Records a name against a shared-database entry (creating it if this is
@@ -117,11 +118,11 @@ export default function App() {
     if (dbMatch) {
       const q = name.trim().toLowerCase();
       const duplicateEntry = exerciseCatalog.find(e =>
-        e.name.toLowerCase() !== q && ((dbMatch.aliases || []).some(a => a.toLowerCase() === e.name.toLowerCase()) || e.name.toLowerCase() === dbMatch.name.toLowerCase())
+        e.name && e.name.toLowerCase() !== q && ((dbMatch.aliases || []).some(a => a.toLowerCase() === e.name.toLowerCase()) || e.name.toLowerCase() === dbMatch.name.toLowerCase())
       ) || null;
       return { muscleGroup: dbMatch.muscleGroup, duplicateEntry };
     }
-    const result = await classifyExerciseRaw(name, exerciseCatalog.map(e => e.name));
+    const result = await classifyExerciseRaw(name, exerciseCatalog.map(e => e.name).filter(Boolean));
     if (!result) return { muscleGroup: null, duplicateEntry: null };
     const duplicateEntry = result.duplicateOf ? (exerciseCatalog.find(e => e.id === slugify(result.duplicateOf)) || null) : null;
     if (result.muscleGroup) {
@@ -140,9 +141,9 @@ export default function App() {
   // once an exercise actually gets a muscleGroup, the check above skips it,
   // so this is naturally self-limiting without needing an account-level gate.
   const backfillMuscleGroups = async (name, catalog) => {
-    const names = catalog.map(e => e.name);
+    const names = catalog.map(e => e.name).filter(Boolean);
     for (const entry of catalog) {
-      if (entry.muscleGroup) continue;
+      if (entry.muscleGroup || !entry.name) continue;
       const dbMatch = lookupSharedDb(entry.name);
       if (dbMatch) {
         await fbSaveExercise(name, { id: entry.id, muscleGroup: dbMatch.muscleGroup });
@@ -157,6 +158,33 @@ export default function App() {
     }
   };
 
+  // Every exercise in your programs needs an entry in your exercise list.
+  // A split pushed from a friend (or copied before the list existed) brings
+  // exercise ids but not the entries, so logging used to create history
+  // documents with no name or type — which broke "last time", the PR board
+  // and the workout screen. This fills in only what's missing (name, type,
+  // muscle group) from the program; logged history is never touched.
+  const ensureCatalogEntries = async (name, splitList, catalog) => {
+    const byId = Object.fromEntries((catalog || []).map(e => [e.id || e._id, e]));
+    const fixes = {};
+    (splitList || []).forEach(sp => Object.values(sp.program || {}).forEach(day => (day?.exercises || []).forEach(slot => {
+      const id = slot.exerciseId;
+      if (!id || fixes[id] || slot.isSuperset) return;
+      const cur = byId[id];
+      if (cur?.name) return;
+      fixes[id] = {
+        id, name: titleCase(slot.name || id.replace(/-/g, " ")),
+        trackingType: cur?.trackingType || slot.trackingType || "reps",
+        exType: cur?.exType || slot.exType || "compound",
+        ...(cur?.muscleGroup || slot.muscleGroup ? { muscleGroup: cur?.muscleGroup || slot.muscleGroup } : {}),
+        createdAt: cur?.createdAt || Date.now(),
+      };
+    })));
+    const list = Object.values(fixes);
+    for (const f of list) await fbSaveExercise(name, f);
+    return list.length > 0;
+  };
+
   const loadSplits = (name) => {
     setLoadingSplits(true);
     return fbLoadSplitsForUser(name).then(async ({ splits: s, activeSplitId: id, settings: st }) => {
@@ -165,7 +193,8 @@ export default function App() {
       setActiveSplitId(id);
       if (st) setSettings(st);
       if (overlaid.length > 0) await fbMigrateExerciseCatalog(name, overlaid);
-      const catalog = await refreshCatalog(name);
+      let catalog = await refreshCatalog(name);
+      if (await ensureCatalogEntries(name, overlaid, catalog)) catalog = await refreshCatalog(name);
       setLoadingSplits(false);
 
       if (catalog.some(e => !e.muscleGroup)) backfillMuscleGroups(name, catalog);

@@ -341,7 +341,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     const recentIds = new Set(recent.map(r => r.id));
     const others = (exerciseCatalog || [])
       .filter(e => e.id !== exerciseId && !recentIds.has(e.id) && resolveMuscleGroup(e.name, e.muscleGroup) === group)
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => (a.name || "").localeCompare(b.name || ""))
       .slice(0, 8)
       .map(e => ({ id: e.id, name: e.name }));
     return { group, recent, others };
