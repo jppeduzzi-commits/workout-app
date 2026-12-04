@@ -66,7 +66,7 @@ const meta = metaRes.ok ? Object.fromEntries(Object.entries((await metaRes.json(
 const bodyweights = opt("--bodyweight") ? [{ date: "1/1/20", lbs: Number(opt("--bodyweight")) }] : (meta.bodyweights || []);
 console.log(`Body weight: ${bodyweights.length ? bodyweights.map(b => `${b.lbs} (${b.date})`).join(", ") + (opt("--bodyweight") ? " [preview only, not saved]" : "") : "none saved"}`);
 // Same muscle-group positions the app works out (1st chest, 2nd chest…).
-const annotated = P.annotateGroupPositions(exercises.map(e => ({ ...e, id: e.id || e._id })), ex => ex.muscleGroup || C.inferMuscleGroup(ex.name));
+const annotated = P.annotateGroupPositions(exercises.map(e => ({ ...e, id: e.id || e._id })), ex => C.resolveMuscleGroup(ex.name, ex.muscleGroup));
 const analyzed = annotated
   .filter(e => (e.log || []).length)
   .map(e => ({ e, a: P.analyzeExercise(e, { bodyweights }) }))

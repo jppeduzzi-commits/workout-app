@@ -15,7 +15,7 @@ export const EX_TYPES = [
   { key: "plyometric",  label: "Plyometric" },
   { key: "conditioning",label: "Cardio / Conditioning" },
 ];
-export const MUSCLE_GROUPS = ["Chest", "Back", "Shoulders", "Legs", "Arms", "Core", "Other"];
+export const MUSCLE_GROUPS = ["Chest", "Back", "Shoulders", "Legs", "Biceps", "Triceps", "Core", "Other"];
 
 // Best-effort default for exercises that predate the muscle group field (or
 // skip picking one) — keyword match against the name. Always overridable;
@@ -25,12 +25,25 @@ const MUSCLE_GROUP_KEYWORDS = [
   { group: "Back",      words: ["row", "pulldown", "pull-down", "pullup", "pull-up", "chinup", "chin-up", "lat", "deadlift", "rdl", "shrug", "pullover"] },
   { group: "Shoulders", words: ["shoulder", "ohp", "overhead press", "military press", "lateral raise", "rear delt", "face pull", "upright row", "delt", "arnold press"] },
   { group: "Legs",      words: ["squat", "leg", "lunge", "calf", "calves", "hamstring", "quad", "glute", "hip thrust", "step-up", "step up", "adduction", "abduction"] },
-  { group: "Arms",      words: ["curl", "tricep", "bicep", "skull", "pushdown", "push-down", "forearm", "kickback"] },
+  { group: "Triceps",   words: ["tricep", "triceps", "skull", "skullcrusher", "skullcrushers", "skull crusher", "skull crushers", "overhead extension", "pushdown", "push-down", "kickback", "french press", "close grip", "jm press"] },
+  { group: "Biceps",    words: ["curl", "curls", "bicep", "biceps", "preacher", "hammer", "forearm", "chin-up curl"] },
   { group: "Core",      words: ["abs", "ab wheel", "ab roller", "core", "crunch", "plank", "sit-up", "situp", "woodchop", "oblique", "hanging raise"] },
 ];
 // Matches whole words/phrases only — a raw substring check would let "ab"
 // fire inside "cable" or "table", mistagging an unrelated exercise.
 const wordBoundaryMatch = (haystack, phrase) => new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(haystack);
+// Exercises saved before "Arms" was split into Biceps and Triceps are
+// sorted by name when read (curl → Biceps, extension/pushdown → Triceps).
+// Stored values are never rewritten.
+export const resolveMuscleGroup = (name, stored) => {
+  if (stored && stored !== "Arms") return stored;
+  const inferred = inferMuscleGroup(name);
+  if (stored === "Arms") {
+    if (inferred === "Biceps" || inferred === "Triceps") return inferred;
+    return /tri|exten|skull|dip|pushdown|push-down|kickback|press/i.test(name || "") ? "Triceps" : "Biceps";
+  }
+  return inferred;
+};
 export const inferMuscleGroup = name => {
   const n = (name || "").toLowerCase();
   for (const { group, words } of MUSCLE_GROUP_KEYWORDS) {

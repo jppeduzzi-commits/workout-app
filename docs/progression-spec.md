@@ -166,8 +166,11 @@ Bodyweight: best reps per session, colored by level, plus best reps per level.
    its day. Phases still only change how a drop is read; a note shows when
    the sessions compared with were in another phase. Rejected: matching by
    phase (cuts can be years apart), backdated phases.
-   Known limit: muscle groups come from the exercise list, where "Arms"
-   covers biceps and triceps together — splitting it would sharpen this.
+   Muscle groups: "Arms" is split into **Biceps** and **Triceps** (user
+   decision 2026-12-04). Exercises stored as "Arms" are sorted by name when
+   read (`resolveMuscleGroup`: curls → Biceps; extensions, skullcrushers,
+   dips, pushdowns, kickbacks, presses → Triceps); stored values unchanged.
+   The AI classifier now returns the new groups.
 3. Zones: tag each session's top set strength (1–5) / hypertrophy (6–15) /
    endurance (16+) and show the rate per zone.
 4. Later: readiness taps (sleep, soreness, stress 1–5) and a "what's going on?"

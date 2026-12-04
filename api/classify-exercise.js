@@ -14,7 +14,7 @@
 // consistency. zod's CJS build is fine with require().
 const { z } = require("zod");
 
-const MUSCLE_GROUPS = ["Chest", "Back", "Shoulders", "Legs", "Arms", "Core", "Other"];
+const MUSCLE_GROUPS = ["Chest", "Back", "Shoulders", "Legs", "Biceps", "Triceps", "Core", "Other"];
 
 const schema = z.object({
   muscleGroup: z.enum(MUSCLE_GROUPS).describe("The single primary muscle group this exercise trains"),

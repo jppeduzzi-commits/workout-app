@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { TODAY, TODAYFMT, fmtDate, parseDateStr, AUTO_LOG_HOURS, copy, inferMuscleGroup } from "../constants";
+import { TODAY, TODAYFMT, fmtDate, parseDateStr, AUTO_LOG_HOURS, copy, inferMuscleGroup, resolveMuscleGroup } from "../constants";
 import { sumReps, bwSavedNames } from "../utils";
 import { analyzeExercise, annotateGroupPositions } from "../progress";
 import { phaseProgress, phaseLine } from "./PhasesCard";
@@ -230,7 +230,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
   }, [exerciseCatalog]);
 
   // Muscle group of a catalog exercise (its own, else guessed from the name).
-  const groupOf = useCallback(ex => ex?.muscleGroup || inferMuscleGroup(ex?.name || ""), []);
+  const groupOf = useCallback(ex => resolveMuscleGroup(ex?.name || "", ex?.muscleGroup), []);
   // History with each entry's muscle-group position filled in (1st chest…).
   const annotatedCatalog = useMemo(() => annotateGroupPositions(exerciseCatalog || [], groupOf), [exerciseCatalog, groupOf]);
   const annotatedById = useMemo(() => Object.fromEntries(annotatedCatalog.map(e => [e.id, e])), [annotatedCatalog]);
@@ -322,7 +322,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
   const getSubSuggestions = (exerciseId) => {
     if (!exerciseId) return { group: null, recent: [], others: [] };
     const entry = catalogById[exerciseId];
-    const group = entry?.muscleGroup || inferMuscleGroup(entry?.name || "");
+    const group = resolveMuscleGroup(entry?.name || "", entry?.muscleGroup);
     const recent = Object.entries(entry?.subCounts || {})
       .filter(([id, count]) => id !== exerciseId && count > 0 && catalogById[id])
       .map(([id, count]) => ({ id, count, name: catalogById[id].name }))
@@ -330,7 +330,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       .slice(0, 5);
     const recentIds = new Set(recent.map(r => r.id));
     const others = (exerciseCatalog || [])
-      .filter(e => e.id !== exerciseId && !recentIds.has(e.id) && (e.muscleGroup || inferMuscleGroup(e.name)) === group)
+      .filter(e => e.id !== exerciseId && !recentIds.has(e.id) && resolveMuscleGroup(e.name, e.muscleGroup) === group)
       .sort((a, b) => a.name.localeCompare(b.name))
       .slice(0, 8)
       .map(e => ({ id: e.id, name: e.name }));

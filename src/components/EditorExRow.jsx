@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { TRACK, EX_TYPES, MUSCLE_GROUPS, inferMuscleGroup, inp, titleCase, slugify } from "../constants";
+import { TRACK, EX_TYPES, MUSCLE_GROUPS, inferMuscleGroup, resolveMuscleGroup, inp, titleCase, slugify } from "../constants";
 import DuplicateExerciseModal from "./DuplicateExerciseModal";
 import ExerciseAutocomplete from "./ExerciseAutocomplete";
 
@@ -80,7 +80,7 @@ export default function EditorExRow({ ex, onUpdate, onDelete, onGripStart, elRef
             </div>
             <div>
               <label style={{ fontSize:10, color:"#bbb", fontWeight:700, display:"block", marginBottom:4 }}>MUSCLE GROUP</label>
-              <select value={ex.muscleGroup || inferMuscleGroup(ex.name)} onChange={e=>onUpdate({...ex, muscleGroup:e.target.value})} style={{ ...inp, cursor:"pointer" }}>
+              <select value={resolveMuscleGroup(ex.name, ex.muscleGroup)} onChange={e=>onUpdate({...ex, muscleGroup:e.target.value})} style={{ ...inp, cursor:"pointer" }}>
                 {MUSCLE_GROUPS.map(g => <option key={g} value={g}>{g}</option>)}
               </select>
             </div>
