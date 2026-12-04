@@ -46,9 +46,9 @@ reps, often to failure), calisthenics and circuits, so nothing assumes one style
 - **Only `reps`-type exercises are scored** (`SCORED_TRACKING_TYPES`).
   Distance, laps, time and height get no Epley score and no status — a wrong
   number is worse than none — just history and their best measured value per
-  session. Today that's Leg Press (laps), Box Jumps (height), Sled Push and
-  Walking Lunges (distance). Once a type is fixed in the app (Leg Press →
-  reps), scoring starts automatically. Within reps-type exercises, any
+  session. Today that's Leg Press (laps — no longer in the program, no fix
+  needed), Box Jumps (height), Sled Push and Walking Lunges (distance).
+  Sled Push is to be set to distance + weight by hand in the app. Within reps-type exercises, any
   non-bodyweight set with weight > 0 and a numeric rep count is a weighted set.
 - Warm-ups can't be identified; best-set scoring makes them irrelevant.
 - Bodyweight sets (`bw`) get **no Epley score**. They're tracked as best reps
@@ -111,6 +111,31 @@ Bodyweight: best reps per session, colored by level, plus best reps per level.
 4. Later: readiness taps (sleep, soreness, stress 1–5) and a "what's going on?"
    check-in after a notable drop or jump — optional fields on the session and
    log entry. Nothing in Phases 1–3 may block these.
+
+## Session notes
+
+Each session's note is shown on its tapped chart point and in the status
+explanation (tap the badge). Display only — notes aren't interpreted.
+
+## Backlog (not scheduled)
+
+- **Distance exercises (small change, ~1 session of work, 3–4 files, no
+  data migration):** distance types get a unit per exercise (yards or feet)
+  instead of the generic "Distance" placeholder, plus the existing BW toggle
+  for bodyweight vs added weight. Old entries keep their numbers; Walking
+  Lunges' "7" was laps and stays as logged. Files: `constants.js` (TRACK
+  units), `AddModal.jsx` / `EditorExRow.jsx` (pick the unit), `SetRow.jsx`
+  (placeholder/label).
+- **"Why was this session off?" tag** (sleep, stress, fatigue, pain/form
+  change, …) — the later check-in; it should read from and write to the same
+  session note so existing notes count.
+- **Same exercise on two days / two machines:** Seated Machine Press mixes
+  Upper B sessions (as a substitute, ~160 lb) with Upper A (~135 lb) and,
+  from 11/16, a different machine (Hammer Strength incline, per the note).
+  One series then swings with the day, not the lifter. Simplest fix is
+  logging a different machine as its own exercise; an optional code fix is
+  to compare against the previous 3 sessions *from the same workout day*
+  when there are enough.
 
 ## Data facts (audit, 2026-12-03)
 

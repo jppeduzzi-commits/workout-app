@@ -99,7 +99,7 @@ console.log("\n" + "═".repeat(78));
 console.log("Not scored (tracking type isn't reps): " + analyzed.filter(x => x.a.unscored).map(x => `${x.e.name} (${x.e.trackingType}, ${x.a.measureSeries.length} sessions)`).join("; "));
 
 // Exercises whose type doesn't match what was logged — fix by hand in the app.
-const TYPE_SUSPECTS = ["leg-press", "sled-push", "walking-lunges"];
+const TYPE_SUSPECTS = ["sled-push", "walking-lunges"]; // Leg Press left the program
 console.log("\n" + "═".repeat(78));
 console.log("Exercise types to fix by hand in the app (not changed by this script):");
 exercises.filter(e => TYPE_SUSPECTS.includes(e.id || e._id)).forEach(e =>
