@@ -96,6 +96,16 @@ export default function EditorExRow({ ex, onUpdate, onDelete, onGripStart, elRef
                 <option value="none">None</option>
               </select>
             </div>
+            <div style={{ gridColumn:"1/-1" }}>
+              <label style={{ fontSize:10, color:"#bbb", fontWeight:700, display:"block", marginBottom:4 }}>BODY WEIGHT IN THIS LIFT</label>
+              <select value={ex.bodyweightMode || "auto"} onChange={e=>onUpdate({...ex, bodyweightMode: e.target.value === "auto" ? null : e.target.value})} style={{ ...inp, cursor:"pointer" }}>
+                <option value="auto">Auto (guessed from the name and your sets)</option>
+                <option value="full">Whole body — pull-ups, dips, muscle-ups, HSPU</option>
+                <option value="partial">Part of body — push-ups, rows, pelican curls</option>
+                <option value="none">Not a bodyweight lift</option>
+              </select>
+              <div style={{ fontSize:10, color:"#bbb", marginTop:4, lineHeight:1.4 }}>Whole body counts your body weight (Settings) + added weight. Part of body compares reps at the same level and added weight.</div>
+            </div>
             <label style={{ display:"flex", alignItems:"center", gap:8, gridColumn:"1/-1", cursor:"pointer" }}>
               <input type="checkbox" checked={ex.hasDrop} onChange={e=>onUpdate({...ex, hasDrop:e.target.checked})} style={{ width:15, height:15 }} />
               <span style={{ fontSize:12, color:"#888", fontWeight:600 }}>Include drop set</span>

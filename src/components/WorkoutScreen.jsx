@@ -225,9 +225,14 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
   // Computed only from completed sessions, so it never changes mid-workout.
   const progressById = useMemo(() => {
     const m = {};
-    (exerciseCatalog || []).forEach(e => { if (e.log?.length) m[e.id] = analyzeExercise(e, { bodyweights }); });
+    // An exercise's "body weight in this lift" setting lives on its program slot.
+    const modeById = {};
+    Object.values(program || {}).forEach(day => (day?.exercises || []).forEach(x => {
+      if (x.exerciseId && x.bodyweightMode && !modeById[x.exerciseId]) modeById[x.exerciseId] = x.bodyweightMode;
+    }));
+    (exerciseCatalog || []).forEach(e => { if (e.log?.length) m[e.id] = analyzeExercise({ ...e, bodyweightMode: modeById[e.id] }, { bodyweights }); });
     return m;
-  }, [exerciseCatalog, bodyweights]);
+  }, [exerciseCatalog, bodyweights, program]);
 
   // Global, cross-split history lookup by exerciseId — not scoped to this split/day.
   const getPrev = (exerciseId) => {

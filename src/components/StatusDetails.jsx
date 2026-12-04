@@ -1,5 +1,12 @@
 import { STATUS_BAND, BW_STATUS_REPS, ZONE_LABELS, loadText } from "../progress";
 import { fmtDate } from "../constants";
+import { bwLevel } from "../utils";
+
+// "hard+20" → "Hard +20 lbs"; "unlabeled" → "no level".
+const keyText = key => {
+  const [lvl, added] = String(key || "").split("+");
+  return `${bwLevel(lvl)?.name || "no level"}${added ? ` +${added} lbs` : ""}`;
+};
 import { ratingLabel } from "../ratings";
 
 // "Show me the numbers" behind a progress status: what's tracked, the latest
@@ -39,7 +46,7 @@ export default function StatusDetails({ status }) {
       <div style={{ fontSize:11, color:"#555", lineHeight:1.45, marginBottom:6 }}>
         {weighted
           ? <>Tracks your <strong>best set each session</strong>, turned into one comparable score: weight × (1 + (reps + RIR) ÷ 30).</>
-          : <>Tracks your <strong>best reps each session</strong> at the same level ({status.level === "unlabeled" ? "no level" : status.level}).</>}
+          : <>Tracks your <strong>best reps each session</strong> at the same level and added weight ({keyText(status.level)}).</>}
       </div>
       <div style={{ fontSize:10, fontWeight:800, color:"#999", letterSpacing:"0.06em" }}>LATEST SESSION</div>
       {row(status.latestPoint, true)}

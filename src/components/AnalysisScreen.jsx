@@ -44,7 +44,7 @@ export default function AnalysisScreen({ ex, log, bodyweights, onBack }) {
   // best-set and working-weight cards below use the same scoring.
   // Memoized: tab switches and typing in the calculator re-render this
   // screen, and none of them change the history.
-  const prog = useMemo(() => analyzeExercise({ name: ex.name, trackingType: ex.trackingType, log }, { bodyweights }), [ex.name, ex.trackingType, log, bodyweights]);
+  const prog = useMemo(() => analyzeExercise({ name: ex.name, trackingType: ex.trackingType, bodyweightMode: ex.bodyweightMode, log }, { bodyweights }), [ex.name, ex.trackingType, ex.bodyweightMode, log, bodyweights]);
   // Added-weight lifts with a body weight on file score body + added weight.
   const scoredSets = prog.combinedBodyweight
     ? prog.weightedSeries.map(p => ({ ...p.top, date: p.date }))
@@ -107,7 +107,7 @@ export default function AnalysisScreen({ ex, log, bodyweights, onBack }) {
     key: p.date, t: p.t, value: p.reps, color: LEVEL_CHART_COLORS[p.top.level] || LEVEL_CHART_COLORS.unlabeled,
     title: fmtDate(p.date) || p.date, axis: p.date,
     lines: [
-      ...Object.values(p.levels).map(x => `${x.reps} reps · ${bwLevel(x.level)?.name || "No level"}${x.variation ? ` (${x.variation})` : ""}`),
+      ...Object.values(p.levels).map(x => `${x.reps} reps · ${bwLevel(x.level)?.name || "No level"}${x.variation ? ` (${x.variation})` : ""}${x.added ? ` +${x.added} lbs` : ""}`),
       ...(p.rating ? [`Rated ${p.rating}/5 · ${ratingLabel(p.rating)}`] : []),
       ...(p.notes || []).map(n => `Note: "${n}"`),
     ],
