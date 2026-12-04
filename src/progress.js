@@ -23,6 +23,10 @@ export const SCORED_TRACKING_TYPES = ["reps"];
 // the body, so 45 → 25 lb added reads as a big drop. Charted, but no status
 // until a bodyweight setting exists (Phase 2).
 export const ADDED_LOAD_BW_SHARE = 0.2;
+// A session you rated this low (1 Tough one, 2 Rough) explains itself: if it
+// comes in low it reads "Low · rated", not Dip/Down, and it's left out of
+// the baseline. Unrated sessions count normally.
+export const EXPLAINED_MAX_RATING = 2;
 
 // ── Parsing ──────────────────────────────────────────────────────────────────
 const num = v => {
@@ -136,11 +140,15 @@ export function analyzeExercise(exercise) {
     if (isForeignSub(entry, name)) { excludedSubs.push({ date: entry.date, subName: entry.subName }); return; }
     const t = parseDate(entry.date);
     if (t === null) return;
-    if (!byDate.has(entry.date)) byDate.set(entry.date, { date: entry.date, t, entries: 0, sets: [], notes: [] });
+    if (!byDate.has(entry.date)) byDate.set(entry.date, { date: entry.date, t, entries: 0, sets: [], notes: [], rating: null });
     const sess = byDate.get(entry.date);
     sess.entries++;
     // Session notes are only displayed (e.g. "form change for left elbow"),
     // never interpreted.
+    // This exercise's own rating wins over the workout's; if one date has
+    // two entries, the lower rating stands.
+    const r = num(entry.rating) ?? num(entry.sessionRating);
+    if (r !== null) sess.rating = sess.rating === null ? r : Math.min(sess.rating, r);
     const note = String(entry.note || "").trim();
     if (note && !sess.notes.includes(note)) sess.notes.push(note);
     (entry.sets || []).forEach((s, i) => {
@@ -160,7 +168,7 @@ export function analyzeExercise(exercise) {
     });
     const bwTop = bw.reduce((best, x) => (!best || x.reps > best.reps ? x : best), null);
     return {
-      date: sess.date, t: sess.t, mergedEntries: sess.entries, notes: sess.notes,
+      date: sess.date, t: sess.t, mergedEntries: sess.entries, notes: sess.notes, rating: sess.rating,
       top, score: top ? top.score : null,
       bwTop, bwLevels: levels,
       estimated: sess.sets.filter(x => x.estimated),
@@ -169,9 +177,9 @@ export function analyzeExercise(exercise) {
     };
   });
 
-  const weightedSeries = sessions.filter(s => s.top).map(s => ({ date: s.date, t: s.t, score: s.score, top: s.top, notes: s.notes }));
+  const weightedSeries = sessions.filter(s => s.top).map(s => ({ date: s.date, t: s.t, score: s.score, top: s.top, notes: s.notes, rating: s.rating }));
   addRolling(weightedSeries);
-  const bodyweightSeries = sessions.filter(s => s.bwTop).map(s => ({ date: s.date, t: s.t, reps: s.bwTop.reps, top: s.bwTop, levels: s.bwLevels, notes: s.notes }));
+  const bodyweightSeries = sessions.filter(s => s.bwTop).map(s => ({ date: s.date, t: s.t, reps: s.bwTop.reps, top: s.bwTop, levels: s.bwLevels, notes: s.notes, rating: s.rating }));
 
   const bwBestByLevel = {};
   bodyweightSeries.forEach(s => Object.values(s.levels).forEach(x => {
@@ -224,63 +232,62 @@ function addRolling(series) {
   });
 }
 
-// Change of session i vs the median of the STATUS_LOOKBACK sessions before it
-// (needs all of them), in the series' own units. null if not enough history.
-const changeAt = (values, i, ratio) => {
-  if (i < STATUS_LOOKBACK) return null;
-  const base = median(values.slice(i - STATUS_LOOKBACK, i));
+// Status from session points (oldest first). Sessions you rated 1–2 are
+// explained, not judged: left out of the baseline, can't confirm a Down,
+// and a low latest one reads "explained" instead of Dip/Down.
+const isExplained = p => p.rating !== null && p.rating !== undefined && p.rating <= EXPLAINED_MAX_RATING;
+function statusFrom(points, valueOf, band, ratio) {
+  if (!points.length) return null;
+  const latest = points[points.length - 1];
+  const clean = points.slice(0, -1).filter(p => !isExplained(p));
+  if (clean.length < MIN_SESSIONS) return null;
+  const change = (p, base) => (ratio ? valueOf(p) / base - 1 : valueOf(p) - base);
+  const baseline = clean.slice(-STATUS_LOOKBACK);
+  const base = median(baseline.map(valueOf));
   if (ratio && !(base > 0)) return null;
-  return { base, change: ratio ? values[i] / base - 1 : values[i] - base };
-};
-
-// Up is immediate. A first session below the band is only a "dip"; "down"
-// needs the session before it to have been below the band as well, so one
-// off day never reads as a decline.
-const directionOf = (values, band, ratio) => {
-  const last = values.length - 1;
-  const now = changeAt(values, last, ratio);
-  if (!now) return null;
-  let dir = now.change > band ? "up" : now.change < -band ? "dip" : "hold";
+  const c = change(latest, base);
+  let dir = c > band ? "up" : c < -band ? (isExplained(latest) ? "explained" : "dip") : "hold";
+  let confirmedBy = null;
   if (dir === "dip") {
-    const before = changeAt(values, last - 1, ratio);
-    if (before && before.change < -band) dir = "down";
+    // The session before must also have been low against its own previous 3.
+    const prev = clean[clean.length - 1];
+    const prevBase = clean.slice(0, -1).slice(-STATUS_LOOKBACK);
+    if (prevBase.length === STATUS_LOOKBACK) {
+      const pb = median(prevBase.map(valueOf));
+      if ((!ratio || pb > 0) && change(prev, pb) < -band) { dir = "down"; confirmedBy = prev; }
+    }
   }
-  return { dir, ...now };
-};
+  return { dir, change: c, base, latest, baseline, confirmedBy };
+}
 
 // Latest completed session vs the median of the previous STATUS_LOOKBACK.
 export function weightedStatus(series) {
-  if (series.length < MIN_SESSIONS + 1) return null;
-  const r = directionOf(series.map(p => p.score), STATUS_BAND, true);
+  const r = statusFrom(series, p => p.score, STATUS_BAND, true);
   if (!r) return null;
-  const latest = series[series.length - 1];
   // The exact sessions behind the status, for the "show me the numbers" view.
-  const point = p => ({ date: p.date, value: p.score, set: p.top, notes: p.notes || [] });
+  const point = p => ({ date: p.date, value: p.score, set: p.top, notes: p.notes || [], rating: p.rating ?? null });
   return {
-    kind: "weighted", dir: r.dir, pct: r.change, latest: latest.score, base: r.base, date: latest.date,
-    latestPoint: point(latest), basePoints: series.slice(-(STATUS_LOOKBACK + 1), -1).map(point),
-    confirmedBy: r.dir === "down" ? point(series[series.length - 2]) : null,
+    kind: "weighted", dir: r.dir, pct: r.change, latest: r.latest.score, base: r.base, date: r.latest.date,
+    latestPoint: point(r.latest), basePoints: r.baseline.map(point),
+    confirmedBy: r.confirmedBy ? point(r.confirmedBy) : null,
   };
 }
 
 // Bodyweight: best reps at the latest session's level vs the median of the
-// previous sessions at that same level. No load, so the band is in reps.
+// previous sessions at that same level. No load, so the band is in reps
+// (a hair under BW_STATUS_REPS so whole reps make "±1 rep" count).
 export function bodyweightStatus(series) {
   const latest = series[series.length - 1];
   if (!latest) return null;
   const level = latest.top.level;
   const atLevel = series.filter(s => s.levels[level]);
-  const reps = atLevel.map(s => s.levels[level].reps);
-  if (reps.length < MIN_SESSIONS + 1) return null;
-  // directionOf tests strictly beyond the band; reps are whole, so a hair
-  // under BW_STATUS_REPS makes "±1 rep" count.
-  const r = directionOf(reps, BW_STATUS_REPS - 1e-9, false);
+  const r = statusFrom(atLevel, s => s.levels[level].reps, BW_STATUS_REPS - 1e-9, false);
   if (!r) return null;
-  const point = s => ({ date: s.date, value: s.levels[level].reps, set: s.levels[level], notes: s.notes || [] });
+  const point = s => ({ date: s.date, value: s.levels[level].reps, set: s.levels[level], notes: s.notes || [], rating: s.rating ?? null });
   return {
-    kind: "bodyweight", dir: r.dir, diff: r.change, level, latest: reps[reps.length - 1], base: r.base, date: latest.date,
-    latestPoint: point(atLevel[atLevel.length - 1]), basePoints: atLevel.slice(-(STATUS_LOOKBACK + 1), -1).map(point),
-    confirmedBy: r.dir === "down" ? point(atLevel[atLevel.length - 2]) : null,
+    kind: "bodyweight", dir: r.dir, diff: r.change, level, latest: r.latest.levels[level].reps, base: r.base, date: r.latest.date,
+    latestPoint: point(r.latest), basePoints: r.baseline.map(point),
+    confirmedBy: r.confirmedBy ? point(r.confirmedBy) : null,
   };
 }
 
@@ -298,8 +305,8 @@ export function bestScoreOf(sets, { trackingType, fillRIR }) {
 // Short text for a status, shared by the card and Performance Analysis.
 export const statusText = s => {
   if (!s) return null;
-  const word = { up: "Stronger", hold: "Holding", dip: "Dip", down: "Down" }[s.dir];
-  const arrow = { up: "↑", hold: "→", dip: "↘", down: "↓" }[s.dir];
+  const word = { up: "Stronger", hold: "Holding", dip: "Dip", down: "Down", explained: `Low · rated ${s.latestPoint?.rating}/5` }[s.dir];
+  const arrow = { up: "↑", hold: "→", dip: "↘", down: "↓", explained: "↘" }[s.dir];
   if (s.kind === "weighted") {
     const p = Math.round(s.pct * 1000) / 10;
     return `${arrow} ${word}${s.dir === "hold" ? "" : ` ${p > 0 ? "+" : ""}${p}%`}`;
@@ -311,5 +318,6 @@ export const STATUS_COLORS = {
   up:   { color: "#15803d", bg: "#dcfce7" },
   hold: { color: "#555555", bg: "#f1f1ef" },
   dip:  { color: "#6b6b66", bg: "#f1f1ef" },   // muted: one low session, not a trend
+  explained: { color: "#6b6b66", bg: "#f1f1ef" }, // low, but you rated it a rough one
   down: { color: "#b91c1c", bg: "#fee2e2" },
 };

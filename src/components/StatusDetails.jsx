@@ -1,5 +1,6 @@
 import { STATUS_BAND, BW_STATUS_REPS, ZONE_LABELS } from "../progress";
 import { fmtDate } from "../constants";
+import { ratingLabel } from "../ratings";
 
 // "Show me the numbers" behind a progress status: what's tracked, the latest
 // session, the 3 sessions it's compared with, and any session notes.
@@ -21,11 +22,12 @@ export default function StatusDetails({ status }) {
     hold: "inside the band, so Holding.",
     dip: "below the band for one session, so a Dip (not a trend yet).",
     down: "below the band, and the session before was too, so Down.",
+    explained: "below the band, but you rated it a rough one, so it doesn't count as a Dip or Down.",
   }[status.dir];
   const row = (p, strong) => (
     <div key={p.date} style={{ marginTop:4 }}>
       <div style={{ display:"flex", justifyContent:"space-between", gap:8, fontSize:11, color:"#333", fontWeight:strong ? 800 : 500 }}>
-        <span>{when(p.date)} · {setText(status, p)}</span>
+        <span>{when(p.date)} · {setText(status, p)}{p.rating ? ` · ${p.rating}/5 ${ratingLabel(p.rating)}` : ""}</span>
         <span>{valueText(status, p)}</span>
       </div>
       {p.notes.map((n, i) => <div key={i} style={{ fontSize:10, color:"#777", fontStyle:"italic" }}>Note: "{n}"</div>)}
@@ -42,6 +44,7 @@ export default function StatusDetails({ status }) {
       <div style={{ fontSize:10, fontWeight:800, color:"#999", letterSpacing:"0.06em" }}>LATEST SESSION</div>
       {row(status.latestPoint, true)}
       <div style={{ fontSize:10, fontWeight:800, color:"#999", letterSpacing:"0.06em", marginTop:8 }}>COMPARED WITH THE MIDDLE OF THESE 3</div>
+      <div style={{ fontSize:9, color:"#aaa" }}>Sessions you rated 1–2 are skipped here.</div>
       {status.basePoints.map(p => row(p, false))}
       <div style={{ fontSize:11, color:"#333", marginTop:8, lineHeight:1.45 }}>
         Middle value {weighted ? Math.round(status.base) : `${status.base} reps`} → latest is <strong>{change}</strong>, {verdict}

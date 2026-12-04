@@ -4,6 +4,7 @@ import { PCTS, TRACK, fmtDate, parseDateStr, inp } from "../constants";
 import { analyzeExercise, scoreSet, statusText, STATUS_COLORS, ZONE_LABELS, ROLLING_WINDOW, MIN_SESSIONS } from "../progress";
 import ProgressChart, { LEVEL_CHART_COLORS } from "./ProgressChart";
 import StatusDetails from "./StatusDetails";
+import { ratingLabel } from "../ratings";
 
 export default function AnalysisScreen({ ex, log, onBack }) {
   const [tab, setTab] = useState("prs");
@@ -95,6 +96,7 @@ export default function AnalysisScreen({ ex, log, onBack }) {
     lines: [
       `Top set: ${lbs(p.top.weight)}lbs × ${p.top.reps} @ RIR ${p.top.rir}${p.top.estimated ? " (est.)" : ""}`,
       `${ZONE_LABELS[p.top.zone]}: ${Math.round(p.score)}`,
+      ...(p.rating ? [`Rated ${p.rating}/5 · ${ratingLabel(p.rating)}`] : []),
       ...(p.notes || []).map(n => `Note: "${n}"`),
     ],
   }));
@@ -103,6 +105,7 @@ export default function AnalysisScreen({ ex, log, onBack }) {
     title: fmtDate(p.date) || p.date, axis: p.date,
     lines: [
       ...Object.values(p.levels).map(x => `${x.reps} reps · ${bwLevel(x.level)?.name || "No level"}${x.variation ? ` (${x.variation})` : ""}`),
+      ...(p.rating ? [`Rated ${p.rating}/5 · ${ratingLabel(p.rating)}`] : []),
       ...(p.notes || []).map(n => `Note: "${n}"`),
     ],
   }));

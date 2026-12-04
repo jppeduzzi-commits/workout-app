@@ -49,7 +49,7 @@ const pct = p => `${p >= 0 ? "+" : ""}${(p * 100).toFixed(1)}%`;
 const setStr = x => `${x.weight}×${x.reps} @${x.rir}${x.estimated ? "(est)" : ""}`;
 const statusStr = s => {
   if (!s) return "no status (needs ≥" + (P.MIN_SESSIONS + 1) + " sessions)";
-  const arrow = { up: "↑ Stronger", hold: "→ Holding", dip: "↘ Dip (one session, unconfirmed)", down: "↓ Down (confirmed: 2 sessions)" }[s.dir];
+  const arrow = { up: "↑ Stronger", hold: "→ Holding", dip: "↘ Dip (one session, unconfirmed)", down: "↓ Down (confirmed: 2 sessions)", explained: "↘ Low but rated 1–2 (explained, not a Dip/Down)" }[s.dir];
   return s.kind === "weighted"
     ? `${arrow} ${pct(s.pct)}  (latest ${f1(s.latest)} vs median of previous ${P.STATUS_LOOKBACK}: ${f1(s.base)})`
     : `${arrow} ${s.diff >= 0 ? "+" : ""}${s.diff} reps at level "${s.level}"  (latest ${s.latest} vs median ${s.base})`;
@@ -78,7 +78,7 @@ for (const { e, a } of picked) {
   if (a.weightedSeries.length) {
     console.log("  Weighted   date       top set            effR  zone                            score  rolling");
     a.weightedSeries.forEach(p => console.log(
-      `             ${p.date.padEnd(9)}  ${setStr(p.top).padEnd(17)}  ${String(p.top.effReps).padStart(4)}  ${P.ZONE_LABELS[p.top.zone].padEnd(30)}  ${f1(p.score).padStart(6)}  ${f1(p.rolling).padStart(6)}`));
+      `             ${p.date.padEnd(9)}  ${setStr(p.top).padEnd(17)}  ${String(p.top.effReps).padStart(4)}  ${P.ZONE_LABELS[p.top.zone].padEnd(30)}  ${f1(p.score).padStart(6)}  ${f1(p.rolling).padStart(6)}${p.rating ? `  rated ${p.rating}/5` : ""}`));
   }
   if (a.bodyweightSeries.length) {
     console.log("  Bodyweight date       best reps (level)");
