@@ -17,6 +17,23 @@ import { copy, slugify, titleCase, newSplitId } from "./constants";
 
 const can = n => n.trim().charAt(0).toUpperCase() + n.trim().slice(1).toLowerCase();
 
+// Firestore reads (especially getDocFromServer) can hang forever when the
+// connection goes stale — e.g. after a reload or the phone sleeping —
+// instead of rejecting. Every load path races a timeout so the UI can
+// fall back / show retry instead of spinning on "Loading..." forever.
+export const withTimeout = (promise, ms = 12000) => Promise.race([
+  promise,
+  new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), ms)),
+]);
+
+// Server-fresh read with a timeout, falling back to the local cache copy
+// (getDoc) if the server doesn't answer in time. Throws only if both fail,
+// so callers can distinguish "no data" from "couldn't load".
+async function getDocFresh(ref) {
+  try { return await withTimeout(getDocFromServer(ref), 10000); }
+  catch (e) { return await withTimeout(getDoc(ref), 8000); }
+}
+
 // ── User metadata ─────────────────────────────────────────────────────────────
 
 export async function fbSaveUserMeta(name, data) {
@@ -32,10 +49,10 @@ export async function fbLoadUserMeta(name) {
 export async function fbLoadSplitsForUser(name) {
   const c = can(name);
   try {
-    const newSnap = await getDocs(collection(db, "programs", c, "splits"));
+    const newSnap = await withTimeout(getDocs(collection(db, "programs", c, "splits")), 12000);
     if (!newSnap.empty) {
       const splits = newSnap.docs.map(d => d.data());
-      const metaSnap = await getDoc(doc(db, "programs", c));
+      const metaSnap = await withTimeout(getDoc(doc(db, "programs", c)), 10000);
       const meta = metaSnap.exists() ? metaSnap.data() : {};
       return {
         splits,
@@ -46,7 +63,7 @@ export async function fbLoadSplitsForUser(name) {
     }
 
     // No new-style splits found — check legacy flat doc and migrate
-    const oldSnap = await getDocFromServer(doc(db, "programs", c));
+    const oldSnap = await getDocFresh(doc(db, "programs", c));
     if (!oldSnap.exists()) return { splits: [], activeSplitId: null, settings: null };
 
     const data = oldSnap.data();
@@ -103,7 +120,7 @@ export async function fbDeleteSplit(name, splitId) {
 
 export async function fbLoadExerciseCatalog(name) {
   try {
-    const snap = await getDocs(collection(db, "programs", can(name), "exercises"));
+    const snap = await withTimeout(getDocs(collection(db, "programs", can(name), "exercises")), 12000);
     // A document created only by logging has no id field — use the doc's own.
     return snap.docs.map(d => ({ id: d.id, ...d.data() }));
   } catch(e) { console.error("fbLoadExerciseCatalog:", e); return []; }
@@ -132,7 +149,7 @@ export async function fbDeleteExercise(name, exerciseId) {
 
 export async function fbLoadExerciseDatabase() {
   try {
-    const snap = await getDocs(collection(db, "exerciseDatabase"));
+    const snap = await withTimeout(getDocs(collection(db, "exerciseDatabase")), 12000);
     return snap.docs.map(d => d.data());
   } catch(e) { console.error("fbLoadExerciseDatabase:", e); return []; }
 }
@@ -259,10 +276,11 @@ export async function fbMigrateExerciseCatalog(name, splits) {
 // ── Sessions ──────────────────────────────────────────────────────────────────
 
 export async function fbLoadSessions(name, splitId, dayKey) {
-  try {
-    const snap = await getDocFromServer(doc(db, "programs", can(name), "splits", splitId, "sessions", dayKey));
-    return snap.exists() ? (snap.data().sessions || []) : [];
-  } catch(e) { console.error("fbLoadSessions:", e); return []; }
+  // Throws on load failure (after server + cache attempts time out) rather
+  // than returning [] — an empty list here would let the next "Log session"
+  // overwrite the day's whole history with just the new session.
+  const snap = await getDocFresh(doc(db, "programs", can(name), "splits", splitId, "sessions", dayKey));
+  return snap.exists() ? (snap.data().sessions || []) : [];
 }
 
 export async function fbSaveSessions(name, splitId, dayKey, sessions) {
@@ -273,7 +291,7 @@ export async function fbSaveSessions(name, splitId, dayKey, sessions) {
 
 export async function fbLoadDraft(name, splitId, dayKey) {
   try {
-    const snap = await getDoc(doc(db, "programs", can(name), "splits", splitId, "drafts", dayKey));
+    const snap = await withTimeout(getDoc(doc(db, "programs", can(name), "splits", splitId, "drafts", dayKey)), 10000);
     if (!snap.exists()) return { draft: {}, savedAt: null };
     return { draft: snap.data().draft || {}, savedAt: snap.data().savedAt || null };
   } catch { return { draft: {}, savedAt: null }; }
@@ -314,7 +332,7 @@ export async function fbPushSplitToUser(ownerName, targetName, split) {
 // split's content on load so edits propagate to anyone it was shared with.
 export async function fbLoadSplitFresh(ownerName, splitId) {
   try {
-    const snap = await getDocFromServer(doc(db, "programs", can(ownerName), "splits", splitId));
+    const snap = await getDocFresh(doc(db, "programs", can(ownerName), "splits", splitId));
     return snap.exists() ? snap.data() : null;
   } catch(e) { console.error("fbLoadSplitFresh:", e); return null; }
 }

@@ -186,20 +186,27 @@ export default function App() {
     return list.length > 0;
   };
 
-  const loadSplits = (name) => {
+  const loadSplits = async (name) => {
     setLoadingSplits(true);
-    return fbLoadSplitsForUser(name).then(async ({ splits: s, activeSplitId: id, settings: st }) => {
-      const overlaid = await overlaySharedSplits(name, s);
-      setSplits(overlaid);
+    try {
+      const { splits: s, activeSplitId: id, settings: st } = await fbLoadSplitsForUser(name);
+      // Show splits immediately — shared-split overlay, catalog migration and
+      // backfill run in the background and must never gate the workout screen
+      // (a hung Firestore read there used to leave "Loading..." up forever).
+      setSplits(s);
       setActiveSplitId(id);
       if (st) setSettings(st);
+      setLoadingSplits(false);
+      const overlaid = await overlaySharedSplits(name, s).catch(() => s);
+      if (overlaid !== s) setSplits(overlaid);
       if (overlaid.length > 0) await fbMigrateExerciseCatalog(name, overlaid);
       let catalog = await refreshCatalog(name);
       if (await ensureCatalogEntries(name, overlaid, catalog)) catalog = await refreshCatalog(name);
-      setLoadingSplits(false);
-
       if (catalog.some(e => !e.muscleGroup)) backfillMuscleGroups(name, catalog);
-    });
+    } catch (e) {
+      console.error("loadSplits:", e);
+      setLoadingSplits(false);
+    }
   };
 
   // Resolves a raw exercise name against the catalog: exact-normalized match
@@ -552,7 +559,10 @@ export default function App() {
   return (
     <div style={{ height:"100dvh", display:"flex", flexDirection:"column" }}>{font}
       {loadingSplits ? (
-        <div style={{ display:"flex", alignItems:"center", justifyContent:"center", height:"100dvh", fontFamily:"Barlow,sans-serif", color:"#bbb" }}>Loading...</div>
+        <div style={{ display:"flex", flexDirection:"column", gap:14, alignItems:"center", justifyContent:"center", height:"100dvh", fontFamily:"Barlow,sans-serif", color:"#bbb" }}>
+          <div>Loading...</div>
+          <button onClick={() => setScreen("dayselect")} style={{ background:"#0a0a0a", color:"#fff", border:"none", borderRadius:8, padding:"9px 18px", fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:"inherit" }}>← Back</button>
+        </div>
       ) : (
         <WorkoutScreen
           userName={userName}

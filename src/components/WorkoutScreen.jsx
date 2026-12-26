@@ -34,6 +34,8 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
   const [pendingMove, setPendingMove] = useState(null);
   const cardRefs = useRef({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [autoSaved, setAutoSaved] = useState(false);
@@ -46,6 +48,14 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
   const [showAddModal, setShowAddModal] = useState(false);
   const [pendingNewExercise, setPendingNewExercise] = useState(null);
   const autoSaveTimer = useRef(null);
+  // On-device mirror of the in-progress draft, so a reload / app kill /
+  // dead connection mid-workout never loses entered sets even if the
+  // Firestore draft write didn't land.
+  const localDraftKey = `stack_draft_${userName}_${splitId}_${activeDay}`;
+  const saveLocalDraft = (entries, extras, ord) => {
+    try { localStorage.setItem(localDraftKey, JSON.stringify({ entries, extraExercises: extras, order: ord, savedAt: Date.now() })); } catch {}
+  };
+  const clearLocalDraft = () => { try { localStorage.removeItem(localDraftKey); } catch {} };
   const programDays = days?.length ? days : Object.keys(program);
   const curDay      = program[activeDay];
   const lastSession = sessions[sessions.length - 1] || null;
@@ -61,7 +71,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
 
   useEffect(() => {
     if (!userName || !splitId) return;
-    setLoading(true); setCurrent({}); setExtraExercises([]); setOrder(null); setEditingSession(false);
+    setLoading(true); setLoadError(false); setCurrent({}); setExtraExercises([]); setOrder(null); setEditingSession(false);
     // Catalog-backed "last time" data (prevEntry below) is otherwise only
     // fetched once when the app first boots, so a device that keeps the app
     // alive in the background for days (common on Android) can show stale
@@ -87,6 +97,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
         const nextSessions = [...s, { date: dateStr, entries: draftEntries, extraExercises: draftExtras }];
         fbSaveSessions(userName, splitId, activeDay, nextSessions);
         fbClearDraft(userName, splitId, activeDay);
+        try { localStorage.removeItem(`stack_draft_${userName}_${splitId}_${activeDay}`); } catch {}
         // Mirror into each exercise's history, same as "Log session" does —
         // auto-logged sessions used to be left out of "last time" and progress.
         // Auto-logged workouts have no workout rating.
@@ -112,12 +123,28 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       } else if (hasMeaningfulData) {
         setCurrent(draftEntries);
         setExtraExercises(draftExtras);
+      } else {
+        // No usable Firestore draft — restore the on-device mirror if one
+        // exists (e.g. the app was closed before the draft write landed).
+        try {
+          const local = JSON.parse(localStorage.getItem(`stack_draft_${userName}_${splitId}_${activeDay}`) || "null");
+          const localEntries = local?.entries || {};
+          if (Object.values(localEntries).some(e => e?.sets?.some(st => st.weight || st.perf || st.reps || st.bw))) {
+            setCurrent(localEntries);
+            setExtraExercises(local.extraExercises || []);
+            if (local.order) setOrder(local.order);
+          }
+        } catch {}
       }
       // A session-only order survives a reload until that session is logged.
       if (!shouldAutoLog && draft?.order && (hasMeaningfulData || (savedAt && Date.now() - savedAt < thresholdMs))) setOrder(draft.order);
       setLoading(false);
+    }).catch(e => {
+      console.error("WorkoutScreen load:", e);
+      setLoading(false);
+      setLoadError(true);
     });
-  }, [userName, splitId, activeDay]);
+  }, [userName, splitId, activeDay, loadAttempt]);
 
   const handleChange = useCallback((exId, val) => {
     setCurrent(c => {
@@ -125,6 +152,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       // Don't autosave into the "today" draft while editing a past session —
       // abandoning the edit shouldn't leave stray data that later auto-logs.
       if (!editingSession) {
+        saveLocalDraft(next, extraExercises, order);
         clearTimeout(autoSaveTimer.current);
         autoSaveTimer.current = setTimeout(async () => {
           await fbSaveDraft(userName, splitId, activeDay, { entries: next, extraExercises, order });
@@ -383,6 +411,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     const next = [...sessions, { date, entries: current, extraExercises, ...(rating ? { rating } : {}) }];
     await fbSaveSessions(userName, splitId, activeDay, next);
     await fbClearDraft(userName, splitId, activeDay);
+    clearLocalDraft();
 
     // Mirror each logged exercise into the global catalog log, keyed by
     // resolved identity — substitutions redirect to their own exerciseId.
@@ -559,6 +588,13 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
 
         {loading ? (
           <div style={{ textAlign:"center", color:"#bbb", padding:40, fontSize:13 }}>Loading...</div>
+        ) : loadError ? (
+          <div style={{ textAlign:"center", padding:"48px 20px" }}>
+            <div style={{ fontSize:15, fontWeight:800, color:"#0a0a0a", marginBottom:6 }}>Couldn't load this workout</div>
+            <div style={{ fontSize:13, color:"#888", marginBottom:18 }}>Check your connection and try again. Your saved history is safe — nothing was overwritten.</div>
+            <button onClick={() => setLoadAttempt(a => a + 1)} style={{ background:"#0a0a0a", color:"#fff", border:"none", borderRadius:8, padding:"10px 22px", fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:"inherit", marginRight:8 }}>Retry</button>
+            <button onClick={onBack} style={{ background:"#f5f5f5", color:"#0a0a0a", border:"1.5px solid #e8e8e8", borderRadius:8, padding:"10px 22px", fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:"inherit" }}>← Back</button>
+          </div>
         ) : <>{displayExercises.map(ex => (
           <ExerciseLogRow key={ex.id} ex={ex}
             elRef={el => { cardRefs.current[ex.id] = el; }}
