@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { inp } from "../constants";
+import { nameProblem } from "../db";
 import BodyweightCard from "./BodyweightCard";
 import PhasesCard from "./PhasesCard";
 
@@ -10,13 +11,20 @@ export default function SettingsScreen({ userName, settings, onUpdate, onBack, o
   const [scanned, setScanned] = useState(false);
   const [groups, setGroups] = useState([]); // [{ ids: [primaryFirst, ...], selected: bool }]
   const [merging, setMerging] = useState(false);
+  const [scanError, setScanError] = useState(null);
+  const [nameError, setNameError] = useState(null);
 
   const byId = Object.fromEntries((exerciseCatalog || []).map(e => [e.id, e]));
   const byName = Object.fromEntries((exerciseCatalog || []).map(e => [e.name, e]));
 
   const handleScan = async () => {
-    setScanning(true);
+    setScanning(true); setScanError(null);
     const rawGroups = await onFindDuplicateExercises();
+    if (rawGroups === null) {
+      setScanning(false);
+      setScanError("The duplicate scan couldn't run — check your connection and try again.");
+      return;
+    }
     // Resolve each name back to a catalog entry, drop anything that didn't
     // match, and order each group by log length so the most-logged exercise
     // — the one worth keeping — leads.
@@ -43,20 +51,27 @@ export default function SettingsScreen({ userName, settings, onUpdate, onBack, o
   const handleMergeSelected = async () => {
     const toMerge = groups.filter(g => g.selected);
     if (toMerge.length === 0) return;
-    setMerging(true);
-    for (const g of toMerge) {
-      const [primaryId, ...dupIds] = g.ids;
-      await onMergeExercises(primaryId, dupIds);
+    setMerging(true); setScanError(null);
+    try {
+      for (const g of toMerge) {
+        const [primaryId, ...dupIds] = g.ids;
+        await onMergeExercises(primaryId, dupIds);
+      }
+      setGroups(gs => gs.filter(g => !g.selected));
+    } catch (e) {
+      console.error("merge:", e);
+      setScanError("Merging didn't finish — check your connection and try again. History already merged stays merged; re-running won't double it.");
     }
-    setGroups(gs => gs.filter(g => !g.selected));
     setMerging(false);
   };
 
   const selectedCount = groups.filter(g => g.selected).length;
 
   const handleSaveName = () => {
-    const trimmed = nameInput.trim();
-    if (!trimmed || trimmed === userName) { setEditingName(false); return; }
+    const trimmed = nameInput.trim().replace(/\s+/g, " ");
+    const problem = nameProblem(trimmed);
+    if (problem) { setNameError(problem); return; }
+    if (trimmed.toLowerCase() === String(userName).toLowerCase()) { setEditingName(false); return; }
     onChangeName(trimmed);
   };
 
@@ -73,7 +88,7 @@ export default function SettingsScreen({ userName, settings, onUpdate, onBack, o
           <div style={{ fontSize:10, color:"#bbb", fontWeight:700, letterSpacing:"0.08em", textTransform:"uppercase", marginBottom:12 }}>Profile</div>
           {editingName ? (
             <div style={{ display:"flex", gap:8 }}>
-              <input value={nameInput} onChange={e => setNameInput(e.target.value)} onKeyDown={e => e.key === "Enter" && handleSaveName()} autoFocus style={{ ...inp, flex:1, fontSize:14 }} />
+              <input value={nameInput} onChange={e => { setNameInput(e.target.value); setNameError(null); }} onKeyDown={e => e.key === "Enter" && handleSaveName()} autoFocus style={{ ...inp, flex:1, fontSize:14 }} />
               <button onClick={handleSaveName} style={{ padding:"7px 14px", background:"#0a0a0a", color:"#fff", border:"none", borderRadius:8, fontFamily:"inherit", fontSize:13, fontWeight:700, cursor:"pointer" }}>Save</button>
               <button onClick={() => { setEditingName(false); setNameInput(userName); }} style={{ padding:"7px 10px", background:"none", border:"1.5px solid #e8e8e8", borderRadius:8, color:"#bbb", fontFamily:"inherit", fontSize:13, cursor:"pointer" }}>✕</button>
             </div>
@@ -83,16 +98,22 @@ export default function SettingsScreen({ userName, settings, onUpdate, onBack, o
               <button onClick={() => setEditingName(true)} style={{ background:"none", border:"1.5px solid #e8e8e8", borderRadius:8, color:"#888", fontSize:12, fontFamily:"inherit", fontWeight:600, padding:"5px 11px", cursor:"pointer" }}>Change name</button>
             </div>
           )}
+          {editingName && (
+            <div style={{ fontSize:11, color:"#b45309", marginTop:8, lineHeight:1.5 }}>
+              Changing your name switches to that name's account — your workouts stay under "{userName}". Only do this to fix a typo or switch users.
+            </div>
+          )}
+          {nameError && <div style={{ fontSize:12, color:"#b91c1c", fontWeight:700, marginTop:8 }}>{nameError}</div>}
         </div>
 
         <div style={{ background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:12, padding:16, marginBottom:12 }}>
           <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:10 }}>
             <div>
               <div style={{ fontSize:13, fontWeight:700, color:"#0a0a0a" }}>Share on Community</div>
-              <div style={{ fontSize:11, color:"#bbb", marginTop:2, lineHeight:1.4 }}>Your logged workouts show on the Community page. Turning this off makes you private and removes your posts.</div>
+              <div style={{ fontSize:11, color:"#bbb", marginTop:2, lineHeight:1.4 }}>Off by default for new accounts. When on, your logged workouts show on the Community page; turning it off makes you private and removes your posts.</div>
             </div>
-            <div onClick={() => onUpdate("communityOn", settings.communityOn === false)} style={{ width:44, height:24, borderRadius:12, background:settings.communityOn !== false ? "#16a34a" : "#e8e8e8", position:"relative", cursor:"pointer", transition:"background .2s", flexShrink:0 }}>
-              <div style={{ position:"absolute", top:3, left:settings.communityOn !== false ? 22 : 3, width:18, height:18, borderRadius:"50%", background:"#fff", transition:"left .2s", boxShadow:"0 1px 3px rgba(0,0,0,0.2)" }} />
+            <div onClick={() => onUpdate("communityOn", settings.communityOn !== true)} style={{ width:44, height:24, borderRadius:12, background:settings.communityOn === true ? "#16a34a" : "#e8e8e8", position:"relative", cursor:"pointer", transition:"background .2s", flexShrink:0 }}>
+              <div style={{ position:"absolute", top:3, left:settings.communityOn === true ? 22 : 3, width:18, height:18, borderRadius:"50%", background:"#fff", transition:"left .2s", boxShadow:"0 1px 3px rgba(0,0,0,0.2)" }} />
             </div>
           </div>
         </div>
@@ -131,6 +152,7 @@ export default function SettingsScreen({ userName, settings, onUpdate, onBack, o
           <div style={{ fontSize:10, color:"#bbb", fontWeight:700, letterSpacing:"0.08em", textTransform:"uppercase", marginBottom:8 }}>Exercise Library</div>
           <div style={{ fontSize:11, color:"#bbb", marginBottom:12, lineHeight:1.5 }}>Find exercises you've logged under more than one name (e.g. "Inverted Row" and "Inverted Rows") and merge their history together.</div>
 
+          {scanError && <div style={{ fontSize:12, color:"#b91c1c", fontWeight:700, marginBottom:12, lineHeight:1.5 }}>{scanError}</div>}
           {!scanned && (
             <button onClick={handleScan} disabled={scanning} style={{ width:"100%", padding:11, background:scanning?"#f5f5f5":"#0a0a0a", color:scanning?"#bbb":"#fff", border:"none", borderRadius:10, fontFamily:"inherit", fontSize:13, fontWeight:800, cursor:scanning?"wait":"pointer" }}>
               {scanning ? "Scanning..." : "🔍 Find duplicate exercises"}

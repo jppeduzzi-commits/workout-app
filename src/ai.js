@@ -21,8 +21,8 @@ export async function classifyExerciseRaw(name, existingNames) {
 // One-shot scan over the whole catalog's names for existing duplicates typed
 // differently (e.g. "Inverted Row" / "Inverted Rows") — a cleanup pass, not
 // the per-name check used when adding/substituting. Returns [] on any
-// failure so a broken/unreachable function just shows "no duplicates found"
-// rather than erroring the whole settings screen.
+// failure — returns null (not []) so Settings can say the scan failed
+// instead of a misleading "no duplicates found".
 export async function findDuplicateExerciseGroups(names) {
   try {
     const res = await fetch("/api/find-duplicate-exercises", {
@@ -30,11 +30,11 @@ export async function findDuplicateExerciseGroups(names) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ names: names || [] }),
     });
-    if (!res.ok) return [];
+    if (!res.ok) return null;
     const data = await res.json();
-    return Array.isArray(data?.groups) ? data.groups : [];
+    return Array.isArray(data?.groups) ? data.groups : null;
   } catch (e) {
     console.error("findDuplicateExerciseGroups:", e);
-    return [];
+    return null;
   }
 }

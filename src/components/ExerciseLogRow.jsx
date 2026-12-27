@@ -3,7 +3,7 @@ import { TRACK, inp, roundTo, titleCase, slugify, inferMuscleGroup } from "../co
 import { bestScoreOf, statusText, STATUS_COLORS, MIN_SESSIONS, isFullBodyName, deloadTarget, phaseInfo, DELOAD_DEFAULT_PCT, DELOAD_RIR, DELOAD_RPE } from "../progress";
 import StatusDetails from "./StatusDetails";
 import { RATINGS, ratingLabel } from "../ratings";
-import { parseRepRange, calcSet2Suggestion, calcNextSession, estimateSet, effortToRIR, sumReps, bwLabel, bwOf, bwEasier, bwLevel } from "../utils";
+import { parseRepRange, parseRepCount, calcSet2Suggestion, calcNextSession, estimateSet, effortToRIR, sumReps, bwLabel, bwOf, bwEasier, bwLevel } from "../utils";
 import SetRow from "./SetRow";
 import BWPicker from "./BWPicker";
 import Tag from "./Tag";
@@ -153,7 +153,7 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
   const cardStatus = !isSub ? progress?.status : null;
 
   const repRange = parseRepRange(ex.target);
-  const toppedRange = !ex.isSuperset && !isSub && track.key === "reps" && repRange && sets.some(s => !s.bw && s.perf && parseFloat(s.perf) >= repRange.max);
+  const toppedRange = !ex.isSuperset && !isSub && track.key === "reps" && repRange && sets.some(s => !s.bw && s.perf && parseRepCount(s.perf) >= repRange.max);
   // What today's sets earn for next time, and what last time's earned for today.
   // Hidden while editing a past session: "last time" would be that same session.
   const nextTarget = toppedRange ? calcNextSession(sets, ex) : null;
@@ -342,7 +342,7 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
                     ? <>Best set each session, as one comparable score{rateText ? ` · ${rateText}` : ""}{progress.days ? ` · done on ${progress.days.join(" & ")}` : ""} · <span style={{ color:"#2563eb", fontWeight:700 }}>{showStatus ? "hide numbers" : "show numbers"}</span></>
                     : progress.addedLoad && !progress.combinedBodyweight && progress.sessions[progress.sessions.length - 1]?.top
                       ? "Progress: weighted sets here count only the added weight. Add your body weight in Settings to get a status."
-                      : `Progress: best set each session, as one comparable score. Status after ${MIN_SESSIONS + 1} sessions.`}
+                      : `Progress: best set each session, as one comparable score. Status after ${MIN_SESSIONS + 1} sessions.${rateText ? ` Trend ${rateText}.` : " Trend (%/week) after 3 sessions in the last 6 weeks."}`}
                 </span>
               </button>
               {cardStatus && showStatus && <div style={{ marginTop:8 }}><StatusDetails status={cardStatus} /></div>}
@@ -613,7 +613,7 @@ export default function ExerciseLogRow({ ex, entry, prevEntry, subPrevEntry, onC
           )}
           {!readOnly && (
             <>
-              <textarea value={entry?.note||""} onChange={e=>onChange({...entry, sets, note:e.target.value})} placeholder="Session note..." rows={2} style={{ ...inp, resize:"none", fontFamily:"inherit", fontSize:12 }} />
+              <textarea value={entry?.note||""} onChange={e=>onChange({...entry, sets, note:e.target.value})} placeholder="Note for this exercise (optional)..." rows={2} style={{ ...inp, resize:"none", fontFamily:"inherit", fontSize:12 }} />
               {/* Optional: how this one exercise went, separate from the workout. */}
               <div style={{ display:"flex", alignItems:"center", gap:6, marginTop:8 }}>
                 <span style={{ fontSize:10, fontWeight:800, color:"#aaa", letterSpacing:"0.06em", marginRight:2 }}>RATE IT</span>

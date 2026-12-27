@@ -215,8 +215,10 @@ export default function AnalysisScreen({ ex, log, bodyweights, phases, onBack })
                   {weightedPoints.length > 0 ? "Your best set each session, turned into one comparable score." : "Your best reps each session."}
                   {prog.status && " Tap the badge for the numbers."}
                   {prog.days && <div style={{ marginTop:4, color:"#555" }}>Done on {prog.days.join(" and ")} — each session is compared with others at the same muscle-group position.</div>}
-                  {prog.rate && <div style={{ marginTop:4, color:"#555", fontWeight:700 }}>
-                    Rate: {prog.rate.pctPerWeek >= 0 ? "+" : ""}{(prog.rate.pctPerWeek * 100).toFixed(1)}% per week {prog.rate.during ? `while ${phaseInfo(prog.rate.during)?.verb.toLowerCase()}` : "over the last 6 weeks"} <span style={{ fontWeight:500, color:"#999" }}>({prog.rate.n} sessions, {prog.rate.from}–{prog.rate.to})</span>
+                  {prog.rate ? <div style={{ marginTop:4, color:"#555", fontWeight:700 }}>
+                    Trend: {prog.rate.pctPerWeek >= 0 ? "+" : ""}{(prog.rate.pctPerWeek * 100).toFixed(1)}% per week {prog.rate.during ? `while ${phaseInfo(prog.rate.during)?.verb.toLowerCase()}` : "over the last 6 weeks"} <span style={{ fontWeight:500, color:"#999" }}>({prog.rate.n} sessions, {prog.rate.from}–{prog.rate.to})</span>
+                  </div> : <div style={{ marginTop:4, color:"#999" }}>
+                    Trend (%/week) appears after 3 sessions {phases?.length ? "in the current phase" : "in the last 6 weeks"} — keep logging and it'll show here.
                   </div>}
                 </div>
                 {showStatus && prog.status && <div style={{ marginBottom:12 }}><StatusDetails status={prog.status} /></div>}

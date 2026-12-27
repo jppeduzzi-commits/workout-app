@@ -7,6 +7,7 @@ export default function EditorExRow({ ex, onUpdate, onDelete, onGripStart, elRef
   const [open, setOpen] = useState(false);
   const [dupCheck, setDupCheck] = useState(null);
   const [classifying, setClassifying] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const track = TRACK.find(t => t.key === ex.trackingType) || TRACK[0];
 
   const resolveName = async (rawName) => {
@@ -46,7 +47,7 @@ export default function EditorExRow({ ex, onUpdate, onDelete, onGripStart, elRef
         <div style={{ flex:1, fontSize:13, fontWeight:700, color:"#0a0a0a" }}>{ex.name || <span style={{ color:"#bbb", fontStyle:"italic", fontWeight:400 }}>Unnamed</span>}</div>
         <div style={{ fontSize:11, color:"#bbb", flexShrink:0 }}>{ex.sets}s · {track.label}</div>
         <button onClick={() => setOpen(o=>!o)} style={{ background:"none", border:"none", fontSize:14, cursor:"pointer", padding:"0 4px" }}>{open?"−":"✏️"}</button>
-        <button onClick={onDelete} style={{ background:"none", border:"1px solid #e8e8e8", borderRadius:6, color:"#bbb", width:26, height:26, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", fontSize:14 }}>×</button>
+        <button onClick={() => confirmDelete ? onDelete() : setConfirmDelete(true)} onBlur={() => setTimeout(() => setConfirmDelete(false), 200)} title={confirmDelete ? "Tap again to remove" : "Remove exercise"} style={{ background:confirmDelete?"#fee2e2":"none", border:`1px solid ${confirmDelete?"#fca5a5":"#e8e8e8"}`, borderRadius:6, color:confirmDelete?"#dc2626":"#bbb", minWidth:26, height:26, padding:"0 6px", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", fontSize:confirmDelete?10:14, fontWeight:700, fontFamily:"inherit" }}>{confirmDelete ? "Remove?" : "×"}</button>
       </div>
       {open && (
         <div style={{ padding:"0 12px 12px", borderTop:"1px solid #e8e8e8" }}>
@@ -64,7 +65,7 @@ export default function EditorExRow({ ex, onUpdate, onDelete, onGripStart, elRef
             </div>
             <div>
               <label style={{ fontSize:10, color:"#bbb", fontWeight:700, display:"block", marginBottom:4 }}>SETS</label>
-              <input type="number" min={1} max={10} value={ex.sets} onChange={e=>onUpdate({...ex, sets:parseInt(e.target.value)||1})} style={inp} />
+              <input type="number" min={1} max={10} value={ex.sets} onChange={e=>onUpdate({...ex, sets:Math.min(10, Math.max(1, parseInt(e.target.value)||1))})} style={inp} />
             </div>
             <div>
               <label style={{ fontSize:10, color:"#bbb", fontWeight:700, display:"block", marginBottom:4 }}>TRACKED BY</label>
@@ -133,7 +134,7 @@ export default function EditorExRow({ ex, onUpdate, onDelete, onGripStart, elRef
             {ex.hasDrop && (
               <label style={{ display:"flex", alignItems:"center", gap:6, gridColumn:"1/-1", fontSize:12, color:"#888", fontWeight:600 }}>
                 Drop weight by
-                <input type="number" inputMode="numeric" value={ex.dropPct ?? 50} onChange={e=>onUpdate({...ex, dropPct: e.target.value === "" ? null : Number(e.target.value)})} style={{ ...inp, width:64, padding:"5px 8px" }} />
+                <input type="number" inputMode="numeric" value={ex.dropPct ?? 50} onChange={e=>onUpdate({...ex, dropPct: e.target.value === "" ? null : Math.min(95, Math.max(5, Number(e.target.value) || 50))})} style={{ ...inp, width:64, padding:"5px 8px" }} />
                 %
               </label>
             )}

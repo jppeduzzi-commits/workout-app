@@ -85,8 +85,11 @@ export function phaseAt(phases, t) {
 
 // %/week from a least-squares line through the points (value vs day),
 // relative to their average. null with fewer than RATE_MIN_SESSIONS.
-export function weeklyRate(points, valueOf) {
+export function weeklyRate(pointsIn, valueOf) {
+  const points = [...pointsIn].sort((a, b) => a.t - b.t);
   if (points.length < RATE_MIN_SESSIONS) return null;
+  // All sessions on one day can't define a per-week rate.
+  if (points[points.length - 1].t - points[0].t < DAY_MS) return null;
   const xs = points.map(p => p.t / DAY_MS), ys = points.map(valueOf);
   const mx = xs.reduce((a, b) => a + b, 0) / xs.length, my = ys.reduce((a, b) => a + b, 0) / ys.length;
   let sxx = 0, sxy = 0;
@@ -115,17 +118,20 @@ export const parseReps = v => {
 };
 
 export const parseDate = str => {
-  const m = /^(\d+)\/(\d+)\/(\d+)$/.exec(str || "");
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(String(str || "").trim());
   if (!m) return null;
-  return new Date(2000 + parseInt(m[3], 10), parseInt(m[1], 10) - 1, parseInt(m[2], 10)).getTime();
+  const year = m[3].length === 2 ? 2000 + parseInt(m[3], 10) : parseInt(m[3], 10);
+  const dt = new Date(year, parseInt(m[1], 10) - 1, parseInt(m[2], 10));
+  if (dt.getMonth() !== parseInt(m[1], 10) - 1 || dt.getDate() !== parseInt(m[2], 10)) return null;
+  return dt.getTime();
 };
 
 // RPE converts to RIR (RPE 10 = 0 RIR), so there's one calculation.
 export const loggedRIR = s => {
   const rir = num(s?.rir);
-  if (rir !== null) return rir;
+  if (rir !== null) return Math.min(10, Math.max(0, rir));
   const rpe = num(s?.rpe);
-  if (rpe !== null) return Math.max(0, 10 - rpe);
+  if (rpe !== null) return Math.min(10, Math.max(0, 10 - rpe));
   return null;
 };
 

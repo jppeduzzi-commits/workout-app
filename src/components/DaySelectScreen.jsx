@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import ShareSplitModal from "./ShareSplitModal";
 
-export default function DaySelectScreen({ activeSplit, activeDays, activeProgram, userName, onSelectDay, onEditor, onReorderDays, onBack, onShareSplit, onOffloadSplit }) {
+export default function DaySelectScreen({ activeSplit, activeDays, activeProgram, userName, onSelectDay, onEditor, onReorderDays, onBack, onShareSplit, onRevokeShare, onOffloadSplit }) {
   const [dragIdx, setDragIdx] = useState(null);
   const [overIdx, setOverIdx] = useState(null);
   const [sharing, setSharing] = useState(false);
@@ -51,6 +51,9 @@ export default function DaySelectScreen({ activeSplit, activeDays, activeProgram
             <div style={{ fontSize:26, fontWeight:900, color:"#0a0a0a", letterSpacing:"-0.02em", lineHeight:1.1 }}>{activeSplit?.name || "No split selected"}</div>
             {activeSplit?.sharedFrom && (
               <div style={{ fontSize:11, color:"#bbb", marginTop:4 }}>Shared from {activeSplit.sharedFrom.owner}</div>
+            )}
+            {!activeSplit?.sharedFrom && activeSplit?.sharedWith?.length > 0 && (
+              <div style={{ fontSize:11, color:"#bbb", marginTop:4 }}>Shared with {activeSplit.sharedWith.join(", ")}</div>
             )}
           </div>
           {activeSplit && (
@@ -105,6 +108,7 @@ export default function DaySelectScreen({ activeSplit, activeDays, activeProgram
           split={activeSplit}
           currentUser={userName}
           onShare={(split, targetName) => onShareSplit(targetName, split)}
+          onRevoke={onRevokeShare}
           onClose={() => setSharing(false)}
         />
       )}

@@ -25,7 +25,7 @@ module.exports = async function handler(req, res) {
 
   let body = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { body = {}; } }
-  const names = Array.isArray(body?.names) ? body.names.filter(Boolean).slice(0, 500) : [];
+  const names = Array.isArray(body?.names) ? body.names.filter(n => typeof n === "string" && n.trim()).map(n => n.trim().slice(0, 120)).slice(0, 500) : [];
 
   if (names.length < 2) { res.status(200).json({ groups: [] }); return; }
 

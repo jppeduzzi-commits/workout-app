@@ -33,8 +33,8 @@ module.exports = async function handler(req, res) {
 
   let body = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { body = {}; } }
-  const name = (body?.name || "").trim();
-  const existingNames = Array.isArray(body?.existingNames) ? body.existingNames.filter(Boolean).slice(0, 300) : [];
+  const name = String(body?.name || "").trim().slice(0, 120);
+  const existingNames = Array.isArray(body?.existingNames) ? body.existingNames.filter(n => typeof n === "string" && n.trim()).map(n => n.trim().slice(0, 120)).slice(0, 300) : [];
 
   if (!name) { res.status(400).json({ error: "name is required" }); return; }
 

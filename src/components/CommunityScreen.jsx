@@ -20,8 +20,12 @@ const setText = st => st.bw
 
 export default function CommunityScreen({ userName, sharing, onBack, onOpenSettings }) {
   const [posts, setPosts] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [open, setOpen] = useState(null);
-  const load = () => { setPosts(null); fbLoadCommunity().then(setPosts); };
+  const load = () => {
+    setPosts(null); setLoadFailed(false);
+    fbLoadCommunity().then(setPosts).catch(() => setLoadFailed(true));
+  };
   useEffect(load, []);
 
   return (
@@ -42,11 +46,17 @@ export default function CommunityScreen({ userName, sharing, onBack, onOpenSetti
             : <>You're private — your workouts don't show here. <button onClick={onOpenSettings} style={{ background:"none", border:"none", padding:0, color:"#2563eb", fontWeight:700, fontSize:11, cursor:"pointer", fontFamily:"inherit" }}>Share in Settings</button></>}
         </div>
 
-        {posts === null && <div style={{ textAlign:"center", color:"#bbb", padding:40, fontSize:13 }}>Loading…</div>}
+        {posts === null && !loadFailed && <div style={{ textAlign:"center", color:"#bbb", padding:40, fontSize:13 }}>Loading…</div>}
+        {loadFailed && (
+          <div style={{ textAlign:"center", padding:"50px 20px" }}>
+            <div style={{ fontSize:13, color:"#888", marginBottom:14 }}>Couldn't load the community feed — check your connection.</div>
+            <button onClick={load} style={{ background:"#0a0a0a", color:"#fff", border:"none", borderRadius:8, padding:"10px 22px", fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:"inherit" }}>Retry</button>
+          </div>
+        )}
         {posts && posts.length === 0 && (
           <div style={{ textAlign:"center", color:"#bbb", padding:"50px 20px" }}>
             <div style={{ fontSize:32, marginBottom:8 }}>👥</div>
-            <div style={{ fontSize:13 }}>No workouts yet. Log one and it'll show up here.</div>
+            <div style={{ fontSize:13 }}>{sharing ? "No workouts yet. Log one and it'll show up here." : "No shared workouts yet. You're private — turn on sharing in Settings if you want yours here."}</div>
           </div>
         )}
 

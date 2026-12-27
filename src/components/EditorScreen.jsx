@@ -15,6 +15,14 @@ export default function EditorScreen({ split, onSave, onBack, findExerciseCandid
   const [showAddDay, setShowAddDay]     = useState(false);
   const [newDayName, setNewDayName]     = useState("");
   const [saving, setSaving]             = useState(false);
+  const [saveError, setSaveError]       = useState(null);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmDeleteDay, setConfirmDeleteDay] = useState(null);
+  const initialSnapshot = useRef(null);
+  if (initialSnapshot.current === null) {
+    initialSnapshot.current = JSON.stringify({ name: split?.name || "", days: split?.days || [], program: split?.program || {} });
+  }
+  const isDirty = JSON.stringify({ name: titleCase(splitName) || split?.name || "", days: editDays, program: prog }) !== initialSnapshot.current;
   const [saved, setSaved]               = useState(false);
   const [dragId, setDragId]             = useState(null);
   const [overIdx, setOverIdx]           = useState(null);
@@ -48,6 +56,11 @@ export default function EditorScreen({ split, onSave, onBack, findExerciseCandid
   const handleAddDay = () => {
     const name = titleCase(newDayName);
     if (!name) return;
+    if (editDays.some(d => d.toLowerCase() === name.toLowerCase())) {
+      setSaveError(`There's already a day called "${name}" — adding it again would replace its exercises.`);
+      return;
+    }
+    setSaveError(null);
     setEditDays(d => [...d, name]);
     setProg(p => ({ ...p, [name]: { label: name, subtitle: "", exercises: [] } }));
     setActiveDay(name);
@@ -55,6 +68,8 @@ export default function EditorScreen({ split, onSave, onBack, findExerciseCandid
   };
 
   const handleDeleteDay = (dk) => {
+    if (confirmDeleteDay !== dk) { setConfirmDeleteDay(dk); return; }
+    setConfirmDeleteDay(null);
     const remaining = editDays.filter(x => x !== dk);
     setEditDays(remaining);
     setProg(p => { const n = { ...p }; delete n[dk]; return n; });
@@ -64,6 +79,12 @@ export default function EditorScreen({ split, onSave, onBack, findExerciseCandid
   const handleRenameDay = (oldKey, newKey) => {
     const trimmed = titleCase(newKey);
     if (!trimmed || trimmed === oldKey) { setRenamingDay(null); return; }
+    if (editDays.some(d => d !== oldKey && d.toLowerCase() === trimmed.toLowerCase())) {
+      setSaveError(`There's already a day called "${trimmed}" — renaming would replace its exercises.`);
+      setRenamingDay(null);
+      return;
+    }
+    setSaveError(null);
     setEditDays(d => d.map(dk => dk === oldKey ? trimmed : dk));
     setProg(p => {
       const n = { ...p };
@@ -76,16 +97,33 @@ export default function EditorScreen({ split, onSave, onBack, findExerciseCandid
   };
 
   const doSave = async () => {
-    setSaving(true);
-    await onSave({ ...split, name: titleCase(splitName) || split.name, days: editDays, program: prog });
-    setSaving(false); setSaved(true);
-    setTimeout(() => { setSaved(false); onBack(); }, 900);
+    const unnamed = Object.values(prog).flatMap(d => d?.exercises || []).filter(ex => !String(ex.name || "").trim());
+    if (unnamed.length > 0) {
+      setSaveError("An exercise has no name — name it or remove it before saving.");
+      return;
+    }
+    setSaving(true); setSaveError(null);
+    try {
+      await onSave({ ...split, name: titleCase(splitName) || split.name, days: editDays, program: prog });
+      initialSnapshot.current = JSON.stringify({ name: titleCase(splitName) || split.name, days: editDays, program: prog });
+      setSaving(false); setSaved(true);
+      setTimeout(() => { setSaved(false); onBack(); }, 900);
+    } catch (e) {
+      console.error("save program:", e);
+      setSaving(false);
+      setSaveError("Couldn't save — check your connection and tap SAVE PROGRAM again. Your edits are still here.");
+    }
+  };
+
+  const handleBack = () => {
+    if (isDirty && !saved) { setConfirmLeave(true); return; }
+    onBack();
   };
 
   return (
     <div style={{ display:"flex", flexDirection:"column", height:"100dvh", fontFamily:"Barlow,sans-serif" }}>
       <div style={{ display:"flex", alignItems:"center", gap:10, padding:"11px 14px", borderBottom:"1px solid #e8e8e8", background:"#fff", flexShrink:0 }}>
-        <button onClick={onBack} style={{ background:"none", border:"none", color:"#bbb", fontSize:20, cursor:"pointer", padding:0 }}>←</button>
+        <button onClick={handleBack} style={{ background:"none", border:"none", color:"#bbb", fontSize:20, cursor:"pointer", padding:0 }}>←</button>
         <div>
           <div style={{ fontSize:17, fontWeight:900, color:"#0a0a0a" }}>Edit Program</div>
           <div style={{ fontSize:11, color:"#bbb" }}>Hold ⠿ to drag exercises</div>
@@ -131,7 +169,7 @@ export default function EditorScreen({ split, onSave, onBack, findExerciseCandid
                 style={{ background:activeDay===dk?"#0a0a0a":"#f5f5f5", color:activeDay===dk?"#fff":"#888", border:`1.5px solid ${activeDay===dk?"#0a0a0a":"#e8e8e8"}`, borderTopLeftRadius:8, borderBottomLeftRadius:8, borderTopRightRadius:0, borderBottomRightRadius:0, padding:"5px 10px", fontSize:11, fontFamily:"inherit", fontWeight:activeDay===dk?700:500, cursor:"pointer", whiteSpace:"nowrap", borderRight:"none" }}>
                 {dk}
               </button>
-              <button onClick={() => handleDeleteDay(dk)} style={{ background:activeDay===dk?"#333":"#f5f5f5", color:activeDay===dk?"#aaa":"#ccc", border:`1.5px solid ${activeDay===dk?"#0a0a0a":"#e8e8e8"}`, borderTopRightRadius:8, borderBottomRightRadius:8, borderTopLeftRadius:0, borderBottomLeftRadius:0, padding:"5px 7px", fontSize:12, cursor:"pointer", lineHeight:1 }}>×</button>
+              <button onClick={() => handleDeleteDay(dk)} title={confirmDeleteDay === dk ? "Tap again to delete this day" : "Delete day"} style={{ background:confirmDeleteDay===dk?"#fee2e2":activeDay===dk?"#333":"#f5f5f5", color:confirmDeleteDay===dk?"#dc2626":activeDay===dk?"#aaa":"#ccc", border:`1.5px solid ${confirmDeleteDay===dk?"#fca5a5":activeDay===dk?"#0a0a0a":"#e8e8e8"}`, borderTopRightRadius:8, borderBottomRightRadius:8, borderTopLeftRadius:0, borderBottomLeftRadius:0, padding:"5px 7px", fontSize:confirmDeleteDay===dk?10:12, fontWeight:700, cursor:"pointer", lineHeight:1 }}>{confirmDeleteDay === dk ? "Delete?" : "×"}</button>
             </div>
           ))}
         </div>
@@ -180,6 +218,19 @@ export default function EditorScreen({ split, onSave, onBack, findExerciseCandid
         )}
       </div>
 
+      {saveError && (
+        <div onClick={() => setSaveError(null)} style={{ padding:"10px 14px", background:"#fef2f2", borderTop:"1px solid #fecaca", fontSize:12, color:"#b91c1c", fontWeight:700, cursor:"pointer", lineHeight:1.45 }}>{saveError}</div>
+      )}
+      {confirmLeave && (
+        <div style={{ padding:"12px 14px", background:"#fffbeb", borderTop:"1px solid #fde68a" }}>
+          <div style={{ fontSize:12, color:"#92400e", fontWeight:700, marginBottom:8 }}>You have unsaved changes — leave without saving?</div>
+          <div style={{ display:"flex", gap:8 }}>
+            <button onClick={doSave} style={{ flex:1, padding:10, background:"#0a0a0a", color:"#fff", border:"none", borderRadius:8, fontFamily:"inherit", fontSize:12, fontWeight:800, cursor:"pointer" }}>Save first</button>
+            <button onClick={onBack} style={{ flex:1, padding:10, background:"#fff", color:"#dc2626", border:"1.5px solid #fca5a5", borderRadius:8, fontFamily:"inherit", fontSize:12, fontWeight:800, cursor:"pointer" }}>Discard changes</button>
+            <button onClick={() => setConfirmLeave(false)} style={{ padding:"10px 14px", background:"none", border:"1.5px solid #e8e8e8", borderRadius:8, color:"#888", fontFamily:"inherit", fontSize:12, fontWeight:700, cursor:"pointer" }}>Keep editing</button>
+          </div>
+        </div>
+      )}
       <div style={{ borderTop:"1px solid #e8e8e8", padding:"12px 14px 16px", background:"#fff", flexShrink:0 }}>
         <button onClick={doSave} disabled={saving} style={{ width:"100%", padding:14, background:saved?"#16a34a":"#0a0a0a", color:"#fff", border:"none", borderRadius:12, fontSize:13, fontWeight:800, fontFamily:"inherit", cursor:"pointer", letterSpacing:"0.06em" }}>
           {saving ? "SAVING..." : saved ? "✓ SAVED!" : "SAVE PROGRAM"}

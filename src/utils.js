@@ -5,15 +5,28 @@ import { roundTo } from "./constants";
 // set-2 suggestions) is written in RIR terms, so RPE gets converted:
 // RPE 10 (failure) ≈ RIR 0, RPE 6 ≈ RIR 4, etc.
 export const effortToRIR = s => {
-  if (s.rir != null && s.rir !== "") return parseFloat(s.rir);
-  if (s.rpe != null && s.rpe !== "") return Math.max(0, 10 - parseFloat(s.rpe));
+  const rir = parseFloat(s?.rir);
+  if (Number.isFinite(rir)) return Math.min(10, Math.max(0, rir));
+  const rpe = parseFloat(s?.rpe);
+  if (Number.isFinite(rpe)) return Math.min(10, Math.max(0, 10 - rpe));
   return null;
+};
+
+// Reps as typed: "5+5" (rest-pause) is 10, plain numbers pass through,
+// anything else is NaN. parseFloat alone read "5+5" as 5.
+export const parseRepCount = v => {
+  const s = String(v ?? "").trim();
+  if (/^\d+(\.\d+)?$/.test(s)) return parseFloat(s);
+  if (/^\d+(\s*\+\s*\d+)+$/.test(s)) return s.split("+").reduce((a, x) => a + parseInt(x, 10), 0);
+  return NaN;
 };
 
 // Epley formula with RIR adjustment
 export const calc1RM = (weight, reps, rir = 1) => {
-  const w = parseFloat(weight), r = parseFloat(reps), ri = parseFloat(rir) ?? 1;
-  if (!w || !r || w <= 0 || r <= 0) return null;
+  const w = parseFloat(weight), r = parseRepCount(reps);
+  const riRaw = parseFloat(rir);
+  const ri = Number.isFinite(riRaw) ? Math.min(10, Math.max(0, riRaw)) : 1;
+  if (!(w > 0) || !(r > 0)) return null;
   const eff = r + ri;
   if (eff <= 1) return Math.round(w);
   return Math.round(w * (1 + eff / 30));
@@ -62,7 +75,7 @@ export const calcSet2Suggestion = (weight, reps, rir, target) => {
 
 // Sum of reps logged across all sets so far — the running total behind the
 // rep counter toggle (and the number persisted as repTotal on save).
-export const sumReps = sets => (sets || []).reduce((a, s) => a + (parseFloat(s.perf) || 0), 0);
+export const sumReps = sets => (sets || []).reduce((a, s) => a + (parseRepCount(s.perf) || 0), 0);
 
 // Levenshtein-based similarity, 0..1, for exercise-name duplicate detection.
 const levenshtein = (a, b) => {
@@ -119,17 +132,17 @@ export const calcNextSession = (sets, ex) => {
   if (!range || ex.isSuperset || (ex.trackingType && ex.trackingType !== "reps")) return null;
   let best = null;
   (sets || []).forEach((s, i) => {
-    const w = parseFloat(s.weight), r = parseFloat(s.perf);
+    const w = parseFloat(s.weight), r = parseRepCount(s.perf);
     if (s.bw || isDropAt(s, i, ex) || !(w > 0) || !(r >= range.max)) return;
     const bw = best ? parseFloat(best.weight) : 0;
-    if (w > bw || (w === bw && r > parseFloat(best.perf))) best = s;
+    if (w > bw || (w === bw && r > parseRepCount(best.perf))) best = s;
   });
   if (!best) return null;
   const w = parseFloat(best.weight);
   let weight = roundTo(w * 1.05, 2.5);
   if (weight <= w) weight = roundTo(w + 2.5, 2.5); // light weights can round back to no increase
   const reps = estimateReps(w, best.perf, effortToRIR(best), weight);
-  return { weight, reps, fromWeight: w, fromReps: parseFloat(best.perf), range, belowRange: reps == null || reps < range.min };
+  return { weight, reps, fromWeight: w, fromReps: parseRepCount(best.perf), range, belowRange: reps == null || reps < range.min };
 };
 
 // Reps to expect for set i at the weight typed in today. Uses the set just

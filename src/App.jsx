@@ -1,5 +1,5 @@
 import useStableTyping from "./useStableTyping";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { auth } from "./firebase";
 import { signInAnonymously, onAuthStateChanged } from "firebase/auth";
 import { newSplitId, slugify, titleCase } from "./constants";
@@ -12,7 +12,9 @@ import {
   fbMigrateExerciseCatalog, fbLoadExerciseCatalog, fbSaveExercise, fbSetExerciseLog, fbDeleteExercise,
   fbLoadSplitFresh, fbOffloadSplit,
   fbLoadExerciseDatabase, fbUpsertExerciseDatabaseEntry, fbDeleteCommunityPostsBy,
+  fbRevokeShare, canonicalName, nameProblem,
 } from "./db";
+import { BUILTIN_EXERCISES } from "./exerciseLibrary";
 import CommunityScreen from "./components/CommunityScreen";
 import OnboardScreen from "./components/OnboardScreen";
 import HomeScreen from "./components/HomeScreen";
@@ -24,7 +26,7 @@ import WorkoutScreen from "./components/WorkoutScreen";
 
 const font = <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700;800;900&display=swap" />;
 const LS_NAME = "stack_user_name";
-const can = n => n.trim().charAt(0).toUpperCase() + n.trim().slice(1).toLowerCase();
+const can = canonicalName;
 
 export default function App() {
   useStableTyping();
@@ -32,12 +34,25 @@ export default function App() {
   const [userName, setUserName]           = useState(null);
   const [splits, setSplits]               = useState([]);
   const [activeSplitId, setActiveSplitId] = useState(null);
-  const [settings, setSettings]           = useState({ effortScale: "rir", autoLog: true, bodyweights: [], phasesOn: false, phases: [], communityOn: true, communityNoticeSeen: false });
+  const [settings, setSettings]           = useState({ effortScale: "rir", autoLog: true, bodyweights: [], phasesOn: false, phases: [], communityOn: false, communityNoticeSeen: false });
   const [loadingSplits, setLoadingSplits] = useState(false);
   const [activeDay, setActiveDay]         = useState(null);
   const [exerciseCatalog, setExerciseCatalog] = useState([]);
   const [exerciseDatabase, setExerciseDatabase] = useState([]); // shared across every user, not per-account
   const [sharedNotice, setSharedNotice] = useState(null);
+  const [loadError, setLoadError] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+  // Latest catalog/splits for sequential operations (merging several
+  // duplicate groups in a row must not work from a stale snapshot).
+  const catalogRef = useRef([]);
+  const splitsRef = useRef([]);
+  useEffect(() => { catalogRef.current = exerciseCatalog; }, [exerciseCatalog]);
+  useEffect(() => { splitsRef.current = splits; }, [splits]);
+  const reportSaveError = (what) => (e) => {
+    console.error(what, e);
+    setSaveError(`${what} didn't save — check your connection and try again. Nothing was overwritten.`);
+    setTimeout(() => setSaveError(null), 8000);
+  };
 
   // Load the shared exercise database once at boot — it isn't scoped to
   // whichever user is signed in, so it doesn't belong in the per-name load.
@@ -52,6 +67,7 @@ export default function App() {
   const exerciseNameOptions = [...new Set([
     ...exerciseCatalog.map(e => e.name),
     ...exerciseDatabase.flatMap(e => [e.name, ...(e.aliases || [])]),
+    ...BUILTIN_EXERCISES,
   ].filter(Boolean))];
 
   // Shared splits are a live link, not a one-time copy — on every load, pull the
@@ -60,19 +76,22 @@ export default function App() {
   const overlaySharedSplits = async (name, splitsList) => {
     const shared = splitsList.filter(s => s.sharedFrom);
     if (shared.length === 0) return splitsList;
-    const fetched = await Promise.all(shared.map(s => fbLoadSplitFresh(s.sharedFrom.owner, s.sharedFrom.splitId).then(fresh => ({ s, fresh }))));
+    const fetched = await Promise.all(shared.map(s => fbLoadSplitFresh(s.sharedFrom.owner, s.sharedFrom.splitId)
+      .then(fresh => ({ s, fresh }))
+      .catch(() => ({ s, fresh: undefined })))); // undefined = couldn't check; keep the link
     let next = splitsList;
     const notices = [];
     for (const { s, fresh } of fetched) {
+      if (fresh === undefined) continue;
       if (!fresh) {
-        await fbOffloadSplit(name, s.id);
+        await fbOffloadSplit(name, s.id).catch(() => {});
         notices.push(`"${s.name}" is no longer shared — showing your last synced copy.`);
         next = next.map(x => x.id === s.id ? { ...x, sharedFrom: null } : x);
         continue;
       }
       const merged = { ...s, name: fresh.name, days: fresh.days, program: fresh.program };
       if (JSON.stringify(merged) !== JSON.stringify(s)) {
-        await fbSaveSplit(name, merged);
+        await fbSaveSplit(name, merged).catch(() => {});
         next = next.map(x => x.id === s.id ? merged : x);
       }
     }
@@ -80,7 +99,11 @@ export default function App() {
     return next;
   };
 
-  const refreshCatalog = (name) => fbLoadExerciseCatalog(name).then(catalog => { setExerciseCatalog(catalog); return catalog; });
+  // A failed catalog read keeps the catalog we already have (null ≠ empty).
+  const refreshCatalog = (name) => fbLoadExerciseCatalog(name).then(catalog => {
+    if (catalog === null) return catalogRef.current;
+    setExerciseCatalog(catalog); catalogRef.current = catalog; return catalog;
+  });
 
   // Looks a name up in the shared exercise database (by canonical name or
   // any known alias, case-insensitive) — instant and free, no AI call.
@@ -147,13 +170,13 @@ export default function App() {
       if (entry.muscleGroup || !entry.name) continue;
       const dbMatch = lookupSharedDb(entry.name);
       if (dbMatch) {
-        await fbSaveExercise(name, { id: entry.id, muscleGroup: dbMatch.muscleGroup });
+        await fbSaveExercise(name, { id: entry.id, muscleGroup: dbMatch.muscleGroup }).catch(() => {});
         setExerciseCatalog(prev => prev.map(e => e.id === entry.id ? { ...e, muscleGroup: dbMatch.muscleGroup } : e));
         continue;
       }
       const result = await classifyExerciseRaw(entry.name, names.filter(n => n !== entry.name));
       if (!result?.muscleGroup) continue;
-      await fbSaveExercise(name, { id: entry.id, muscleGroup: result.muscleGroup });
+      await fbSaveExercise(name, { id: entry.id, muscleGroup: result.muscleGroup }).catch(() => {});
       setExerciseCatalog(prev => prev.map(e => e.id === entry.id ? { ...e, muscleGroup: result.muscleGroup } : e));
       rememberInSharedDb(entry.id, entry.name, result.muscleGroup, entry.name);
     }
@@ -182,30 +205,41 @@ export default function App() {
       };
     })));
     const list = Object.values(fixes);
-    for (const f of list) await fbSaveExercise(name, f);
+    for (const f of list) await fbSaveExercise(name, f).catch(() => {});
     return list.length > 0;
   };
 
   const loadSplits = async (name) => {
     setLoadingSplits(true);
     try {
-      const { splits: s, activeSplitId: id, settings: st } = await fbLoadSplitsForUser(name);
+      const { splits: s, activeSplitId: id, settings: st, isNew } = await fbLoadSplitsForUser(name);
+      setLoadError(false);
       // Show splits immediately — shared-split overlay, catalog migration and
       // backfill run in the background and must never gate the workout screen
       // (a hung Firestore read there used to leave "Loading..." up forever).
-      setSplits(s);
+      setSplits(s); splitsRef.current = s;
       setActiveSplitId(id);
       if (st) setSettings(st);
+      else if (isNew) {
+        // Brand-new account: community is opt-in. Persist the choice now so
+        // a later load (once splits exist) can't flip it on by default.
+        const fresh = { effortScale: "rir", autoLog: true, bodyweights: [], phasesOn: false, phases: [], communityOn: false, communityNoticeSeen: true };
+        setSettings(fresh);
+        fbSaveUserMeta(name, { communityOn: false, communityNoticeSeen: true }).catch(() => {});
+      }
       setLoadingSplits(false);
       const overlaid = await overlaySharedSplits(name, s).catch(() => s);
-      if (overlaid !== s) setSplits(overlaid);
+      if (overlaid !== s) { setSplits(overlaid); splitsRef.current = overlaid; }
       if (overlaid.length > 0) await fbMigrateExerciseCatalog(name, overlaid);
       let catalog = await refreshCatalog(name);
       if (await ensureCatalogEntries(name, overlaid, catalog)) catalog = await refreshCatalog(name);
       if (catalog.some(e => !e.muscleGroup)) backfillMuscleGroups(name, catalog);
     } catch (e) {
+      // A failed load is NOT an empty account — say so and offer retry
+      // instead of showing "no splits" over data that's really there.
       console.error("loadSplits:", e);
       setLoadingSplits(false);
+      setLoadError(true);
     }
   };
 
@@ -227,7 +261,7 @@ export default function App() {
   };
 
   const handleSaveExercise = async (exercise) => {
-    await fbSaveExercise(userName, exercise);
+    await fbSaveExercise(userName, exercise).catch(reportSaveError("That exercise"));
     setExerciseCatalog(prev => {
       const i = prev.findIndex(e => e.id === exercise.id);
       if (i === -1) return [...prev, exercise];
@@ -242,7 +276,7 @@ export default function App() {
   // recently logged session, where the old (now-wrong) entry needs replacing
   // rather than a new one appended.
   const handleCorrectExerciseLog = async (exerciseId, log) => {
-    await fbSetExerciseLog(userName, exerciseId, log);
+    await fbSetExerciseLog(userName, exerciseId, log); // throws — caller keeps the edit open
     setExerciseCatalog(prev => prev.map(e => e.id === exerciseId ? { ...e, log } : e));
   };
 
@@ -254,8 +288,10 @@ export default function App() {
   // together so a failure partway through never leaves slots pointing at an
   // exerciseId that's about to stop existing.
   const handleMergeExercises = async (primaryId, duplicateIds) => {
-    const primary = exerciseCatalog.find(e => e.id === primaryId);
-    const duplicates = duplicateIds.map(id => exerciseCatalog.find(e => e.id === id)).filter(Boolean);
+    const catalogNow = catalogRef.current;
+    const splitsNow = splitsRef.current;
+    const primary = catalogNow.find(e => e.id === primaryId);
+    const duplicates = duplicateIds.map(id => catalogNow.find(e => e.id === id)).filter(Boolean);
     if (!primary || duplicates.length === 0) return;
 
     // A confirmed merge is a strong, human-verified signal — teach the
@@ -263,7 +299,10 @@ export default function App() {
     // would, so nobody else (or future-you) ever has to re-ask about it.
     duplicates.forEach(d => rememberInSharedDb(primaryId, primary.name, primary.muscleGroup || d.muscleGroup, d.name));
 
-    const mergedLog = [...(primary.log || []), ...duplicates.flatMap(d => d.log || [])];
+    // Deduped so re-running a merge after a partial failure can't double history.
+    const seenLog = new Set();
+    const mergedLog = [...(primary.log || []), ...duplicates.flatMap(d => d.log || [])]
+      .filter(le => { const k = JSON.stringify(le); if (seenLog.has(k)) return false; seenLog.add(k); return true; });
     const mergedSubCounts = { ...(primary.subCounts || {}) };
     duplicates.forEach(d => Object.entries(d.subCounts || {}).forEach(([id, count]) => {
       mergedSubCounts[id] = (mergedSubCounts[id] || 0) + count;
@@ -273,7 +312,7 @@ export default function App() {
     // Any other exercise that recorded a duplicate as a frequent sub needs
     // that count redirected to the primary instead.
     const subRedirects = [];
-    exerciseCatalog.forEach(e => {
+    catalogNow.forEach(e => {
       if (e.id === primaryId || duplicateIds.includes(e.id)) return;
       const sc = e.subCounts || {};
       if (!duplicateIds.some(id => sc[id])) return;
@@ -284,7 +323,7 @@ export default function App() {
 
     // Repoint every program slot across every split that pointed at a
     // duplicate, so future logging goes to the merged entry.
-    const updatedSplits = splits.map(split => {
+    const updatedSplits = splitsNow.map(split => {
       let changed = false;
       const program = { ...split.program };
       Object.keys(program).forEach(dayKey => {
@@ -301,19 +340,19 @@ export default function App() {
     await fbSaveExercise(userName, { id: primaryId, log: mergedLog, subCounts: mergedSubCounts });
     for (const r of subRedirects) await fbSaveExercise(userName, { id: r.id, subCounts: r.subCounts });
     for (const split of updatedSplits) {
-      const original = splits.find(s => s.id === split.id);
+      const original = splitsNow.find(s => s.id === split.id);
       if (split !== original) await fbSaveSplit(userName, split);
     }
     for (const id of duplicateIds) await fbDeleteExercise(userName, id);
 
-    setSplits(updatedSplits);
-    setExerciseCatalog(prev => prev
+    setSplits(updatedSplits); splitsRef.current = updatedSplits;
+    setExerciseCatalog(prev => { const next = prev
       .filter(e => !duplicateIds.includes(e.id))
       .map(e => {
         if (e.id === primaryId) return { ...e, log: mergedLog, subCounts: mergedSubCounts };
         const redirect = subRedirects.find(r => r.id === e.id);
         return redirect ? { ...e, subCounts: redirect.subCounts } : e;
-      }));
+      }); catalogRef.current = next; return next; });
   };
 
   // Load splits + settings whenever we know the user's name
@@ -348,6 +387,7 @@ export default function App() {
   }, []);
 
   const handleOnboard = (name) => {
+    if (nameProblem(name)) return;
     const c = can(name);
     localStorage.setItem(LS_NAME, c);
     setUserName(c);  // triggers split load effect, which migrates old data automatically
@@ -355,6 +395,7 @@ export default function App() {
   };
 
   const handleChangeName = (name) => {
+    if (nameProblem(name)) return;
     const c = can(name);
     localStorage.setItem(LS_NAME, c);
     setUserName(c);
@@ -364,7 +405,7 @@ export default function App() {
   const handleSwitchSplit = (splitId) => {
     setActiveSplitId(splitId);
     setActiveDay(null);
-    fbSaveUserMeta(userName, { activeSplitId: splitId });
+    fbSaveUserMeta(userName, { activeSplitId: splitId }).catch(() => {});
   };
 
   const handleCreateSplit = (name) => {
@@ -373,13 +414,13 @@ export default function App() {
     setSplits(prev => [...prev, s]);
     setActiveSplitId(id);
     setActiveDay(null);
-    fbSaveSplit(userName, s);
-    fbSaveUserMeta(userName, { activeSplitId: id });
+    fbSaveSplit(userName, s).catch(reportSaveError("That split"));
+    fbSaveUserMeta(userName, { activeSplitId: id }).catch(() => {});
   };
 
   const handleSaveSplit = async (updatedSplit) => {
-    await fbSaveSplit(userName, updatedSplit);
-    setSplits(prev => prev.map(s => s.id === updatedSplit.id ? updatedSplit : s));
+    await fbSaveSplit(userName, updatedSplit); // throws — editor shows the failure
+    setSplits(prev => { const next = prev.map(s => s.id === updatedSplit.id ? updatedSplit : s); splitsRef.current = next; return next; });
   };
 
   // Permanently adds an exercise (built via AddModal mid-session) onto a day's
@@ -423,34 +464,59 @@ export default function App() {
     if (!activeSplit) return;
     const updated = { ...activeSplit, days: newDays };
     setSplits(prev => prev.map(s => s.id === activeSplit.id ? updated : s));
-    fbSaveSplit(userName, updated);
+    fbSaveSplit(userName, updated).catch(reportSaveError("That day order"));
   };
 
   const handleDeleteSplit = (splitId) => {
     const remaining = splits.filter(s => s.id !== splitId);
-    setSplits(remaining);
+    const prevActive = activeSplitId;
+    setSplits(remaining); splitsRef.current = remaining;
     if (activeSplitId === splitId) {
       const next = remaining[0]?.id || null;
       setActiveSplitId(next);
-      fbSaveUserMeta(userName, { activeSplitId: next });
+      fbSaveUserMeta(userName, { activeSplitId: next }).catch(() => {});
     }
-    fbDeleteSplit(userName, splitId);
+    fbDeleteSplit(userName, splitId).catch(e => {
+      // Put it back — a delete that didn't land must not look deleted.
+      reportSaveError("That delete")(e);
+      setSplits(splits); splitsRef.current = splits; setActiveSplitId(prevActive);
+    });
   };
 
   const handleUpdateSetting = (key, val) => {
     const next = { ...settings, [key]: val };
     setSettings(next);
-    fbSaveUserMeta(userName, { [key]: val });
+    fbSaveUserMeta(userName, { [key]: val }).catch(reportSaveError("That setting"));
     // Going private takes your workouts off the Community page.
-    if (key === "communityOn" && val === false) fbDeleteCommunityPostsBy(userName);
+    if (key === "communityOn" && val === false) {
+      fbDeleteCommunityPostsBy(userName).catch(reportSaveError("Removing your community posts"));
+    }
+  };
+
+  // Banner dismissal is kept on-device too, so it stays dismissed even if
+  // the profile write hasn't landed / settings reload from a stale read.
+  const noticeKey = userName ? `stack_community_notice_seen_${userName}` : null;
+  const noticeSeenLocal = (() => { try { return noticeKey && localStorage.getItem(noticeKey) === "1"; } catch { return false; } })();
+  const dismissCommunityNotice = () => {
+    try { if (noticeKey) localStorage.setItem(noticeKey, "1"); } catch {}
+    handleUpdateSetting("communityNoticeSeen", true);
   };
 
   const handlePushSplitToUser = async (targetName, split) => {
-    await fbPushSplitToUser(userName, targetName, split);
+    const sharedTo = await fbPushSplitToUser(userName, targetName, split); // throws with a readable reason
+    setSplits(prev => prev.map(s => s.id === split.id
+      ? { ...s, sharedWith: [...new Set([...(s.sharedWith || []), sharedTo])] } : s));
+    return sharedTo;
+  };
+
+  const handleRevokeShare = async (split, targetName) => {
+    await fbRevokeShare(userName, split, targetName);
+    setSplits(prev => prev.map(s => s.id === split.id
+      ? { ...s, sharedWith: (s.sharedWith || []).filter(n => n !== targetName) } : s));
   };
 
   const handleOffloadSplit = async (splitId) => {
-    await fbOffloadSplit(userName, splitId);
+    await fbOffloadSplit(userName, splitId).catch(reportSaveError("Offloading that split"));
     setSplits(prev => prev.map(s => s.id === splitId ? { ...s, sharedFrom: null } : s));
   };
 
@@ -479,8 +545,11 @@ export default function App() {
         onSettings={() => setScreen("settings")}
         onPerformance={() => setScreen("performance")}
         onCommunity={() => setScreen("community")}
-        communityNotice={settings.communityOn !== false && !settings.communityNoticeSeen}
-        onDismissCommunityNotice={() => handleUpdateSetting("communityNoticeSeen", true)}
+        communityNotice={settings.communityOn === true && !settings.communityNoticeSeen && !noticeSeenLocal}
+        onDismissCommunityNotice={dismissCommunityNotice}
+        loadError={loadError}
+        saveError={saveError}
+        onDismissSaveError={() => setSaveError(null)}
         onDeleteSplit={handleDeleteSplit}
         onRefresh={handleRefresh}
         sharedNotice={sharedNotice}
@@ -517,6 +586,7 @@ export default function App() {
         onReorderDays={handleReorderDays}
         onBack={() => setScreen("home")}
         onShareSplit={handlePushSplitToUser}
+        onRevokeShare={handleRevokeShare}
         onOffloadSplit={handleOffloadSplit}
       />
     </div>
@@ -524,7 +594,7 @@ export default function App() {
 
   if (screen === "community") return (
     <div style={{ height:"100dvh" }}>{font}
-      <CommunityScreen userName={userName} sharing={settings.communityOn !== false}
+      <CommunityScreen userName={userName} sharing={settings.communityOn === true}
         onBack={() => setScreen("home")} onOpenSettings={() => setScreen("settings")} />
     </div>
   );
@@ -536,6 +606,8 @@ export default function App() {
         splitId={activeSplit?.id || null}
         program={activeProgram}
         exerciseCatalog={exerciseCatalog}
+        bodyweights={settings.bodyweights || []}
+        phases={settings.phasesOn ? (settings.phases || []) : []}
         onBack={() => setScreen("home")}
       />
     </div>
@@ -583,7 +655,7 @@ export default function App() {
           onReorderDay={handleReorderDay}
           bodyweights={settings.bodyweights || []}
           phases={settings.phasesOn ? (settings.phases || []) : []}
-          community={settings.communityOn !== false}
+          community={settings.communityOn === true}
           splitName={activeSplit?.name || null}
           onReplaceExercise={handleReplaceExercise}
           classifyNewExercise={classifyNewExercise}

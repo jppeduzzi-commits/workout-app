@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { titleCase } from "../constants";
 
-export default function HomeScreen({ userName, splits, activeSplitId, loadingSplits, onSelectSplit, onCreateSplit, onSettings, onPerformance, onCommunity, communityNotice, onDismissCommunityNotice, onDeleteSplit, onRefresh, sharedNotice, onDismissSharedNotice }) {
+export default function HomeScreen({ userName, splits, activeSplitId, loadingSplits, onSelectSplit, onCreateSplit, onSettings, onPerformance, onCommunity, communityNotice, onDismissCommunityNotice, onDeleteSplit, onRefresh, sharedNotice, onDismissSharedNotice, loadError, saveError, onDismissSaveError }) {
   const [showNew, setShowNew] = useState(false);
   const [newName, setNewName] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(null);
@@ -39,9 +39,20 @@ export default function HomeScreen({ userName, splits, activeSplitId, loadingSpl
           </div>
         </div>
 
+        {loadError && (
+          <div style={{ background:"#fef2f2", border:"1px solid #fecaca", borderRadius:12, padding:"10px 12px", marginBottom:12 }}>
+            <div style={{ fontSize:12, color:"#b91c1c", fontWeight:700, lineHeight:1.45 }}>Couldn't load your splits — check your connection. Your data is safe; this isn't an empty account.</div>
+            <button onClick={onRefresh} style={{ marginTop:6, background:"#b91c1c", border:"none", borderRadius:8, padding:"6px 14px", color:"#fff", fontSize:12, fontWeight:800, cursor:"pointer", fontFamily:"inherit" }}>Retry</button>
+          </div>
+        )}
+        {saveError && (
+          <div onClick={onDismissSaveError} style={{ background:"#fef2f2", border:"1px solid #fecaca", borderRadius:12, padding:"10px 12px", fontSize:12, color:"#b91c1c", fontWeight:700, marginBottom:12, cursor:"pointer", lineHeight:1.45 }}>
+            {saveError}
+          </div>
+        )}
         {communityNotice && (
           <div style={{ background:"#eff6ff", border:"1px solid #bfdbfe", borderRadius:12, padding:"10px 12px", marginBottom:12 }}>
-            <div style={{ fontSize:12, color:"#1d4ed8", fontWeight:700, lineHeight:1.45 }}>👥 New: Community. Workouts you log now show on the Community page for others using the app. You can go private anytime in Settings.</div>
+            <div style={{ fontSize:12, color:"#1d4ed8", fontWeight:700, lineHeight:1.45 }}>👥 New: Community. Workouts you log show on the Community page for others using the app. You can go private anytime in Settings.</div>
             <button onClick={onDismissCommunityNotice} style={{ marginTop:6, background:"none", border:"none", padding:0, color:"#1d4ed8", fontSize:12, fontWeight:800, cursor:"pointer", fontFamily:"inherit" }}>Got it</button>
           </div>
         )}
@@ -55,7 +66,7 @@ export default function HomeScreen({ userName, splits, activeSplitId, loadingSpl
 
         {loadingSplits ? (
           <div style={{ padding:"28px 0 8px", color:"#bbb", fontSize:13, fontWeight:600 }}>Loading...</div>
-        ) : splits.length === 0 && !showNew ? (
+        ) : splits.length === 0 && !showNew && !loadError ? (
           <div style={{ padding:"28px 0 8px", color:"#bbb", fontSize:13, fontWeight:600 }}>No splits yet — create one below</div>
         ) : null}
 
@@ -76,7 +87,7 @@ export default function HomeScreen({ userName, splits, activeSplitId, loadingSpl
                     {isActive && <div style={{ fontSize:10, fontWeight:800, color:"#555", letterSpacing:"0.1em" }}>ACTIVE</div>}
                   </div>
                   <div style={{ fontSize:12, fontWeight:600, color: isActive ? "#666" : "#bbb", marginTop:5 }}>
-                    {split.days.length} {split.days.length === 1 ? "day" : "days"}
+                    {(split.days || []).length} {(split.days || []).length === 1 ? "day" : "days"}
                     {split.sharedFrom && ` · Shared from ${split.sharedFrom.owner}`}
                   </div>
                 </button>
@@ -87,7 +98,7 @@ export default function HomeScreen({ userName, splits, activeSplitId, loadingSpl
                   }}
                   onBlur={() => setTimeout(() => setConfirmDelete(c => c === split.id ? null : c), 150)}
                   style={{ padding:"0 14px", background: isConfirming ? "#fee2e2" : "#fff", border: isConfirming ? "1.5px solid #fca5a5" : "1.5px solid #e8e8e8", borderRadius:16, cursor:"pointer", fontSize: isConfirming ? 11 : 16, color: isConfirming ? "#dc2626" : "#ccc", flexShrink:0, fontFamily:"inherit", fontWeight:700, transition:"all .15s", minWidth:44 }}>
-                  {isConfirming ? "Remove?" : "✕"}
+                  {isConfirming ? "Delete split?" : "✕"}
                 </button>
               </div>
             </div>

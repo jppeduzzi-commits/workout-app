@@ -74,8 +74,8 @@ export default function AddModal({ onAdd, onClose, findExerciseCandidates, onSav
     <div>
       <div style={{ fontSize:15, fontWeight:800, marginBottom:4, color:"#0a0a0a" }}>How many sets?</div>
       <div style={{ fontSize:12, color:"#bbb", marginBottom:12 }}>Working sets only</div>
-      <div style={{ display:"flex", gap:8, marginBottom:14 }}>
-        {[1,2,3,4,5].map(n => (
+      <div style={{ display:"flex", gap:8, marginBottom:14, flexWrap:"wrap" }}>
+        {[1,2,3,4,5,6,7,8,9,10].map(n => (
           <button key={n} onClick={() => setEx(x=>({...x, sets:n}))} style={{ width:46, height:46, borderRadius:10, background:ex.sets===n?"#0a0a0a":"#f5f5f5", color:ex.sets===n?"#fff":"#0a0a0a", border:`1.5px solid ${ex.sets===n?"#0a0a0a":"#e8e8e8"}`, fontSize:17, fontWeight:800, fontFamily:"inherit", cursor:"pointer" }}>{n}</button>
         ))}
       </div>
@@ -86,7 +86,7 @@ export default function AddModal({ onAdd, onClose, findExerciseCandidates, onSav
       {ex.hasDrop && (
         <label style={{ display:"flex", alignItems:"center", gap:6, marginTop:8, fontSize:13, color:"#888", fontWeight:600 }}>
           Drop weight by
-          <input type="number" inputMode="numeric" value={ex.dropPct ?? 50} onChange={e=>setEx(x=>({...x, dropPct: e.target.value === "" ? null : Number(e.target.value)}))} style={{ ...inp, width:64, padding:"5px 8px" }} />
+          <input type="number" inputMode="numeric" value={ex.dropPct ?? 50} onChange={e=>setEx(x=>({...x, dropPct: e.target.value === "" ? null : Math.min(95, Math.max(5, Number(e.target.value) || 50))}))} style={{ ...inp, width:64, padding:"5px 8px" }} />
           %
         </label>
       )}
@@ -127,6 +127,13 @@ export default function AddModal({ onAdd, onClose, findExerciseCandidates, onSav
 
   const handleNextFromNameStep = async () => {
     if (!canNext[0]) return;
+    // A superset is two exercises, not one catalog entry named "A / B" —
+    // don't resolve/create a combined identity for it.
+    if (ex.isSuperset) {
+      setEx(x => ({ ...x, exerciseId: null, name: `${titleCase(x.supersetNameA)} / ${titleCase(x.supersetNameB)}`, supersetNameA: titleCase(x.supersetNameA), supersetNameB: titleCase(x.supersetNameB) }));
+      setStep(s => s + 1);
+      return;
+    }
     if (!findExerciseCandidates) { setStep(s => s + 1); return; }
     const { exact, candidates } = findExerciseCandidates(ex.name);
     if (exact) {

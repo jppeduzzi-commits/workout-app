@@ -1,9 +1,13 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { inp, fmtDate } from "../constants";
-import { calc1RM, effortToRIR } from "../utils";
+import { calc1RM, effortToRIR, parseRepCount } from "../utils";
+import { analyzeExercise, isForeignSub, statusText, STATUS_COLORS } from "../progress";
+import AnalysisScreen from "./AnalysisScreen";
 
-export default function PerformanceScreen({ userName, splitId, program, exerciseCatalog, onBack }) {
+export default function PerformanceScreen({ userName, splitId, program, exerciseCatalog, bodyweights, phases, onBack }) {
   const [tab, setTab] = useState("prs");
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [historyEx, setHistoryEx] = useState(null);
   const [calcWeight, setCalcWeight] = useState("");
   const [calcReps, setCalcReps] = useState("");
 
@@ -11,16 +15,19 @@ export default function PerformanceScreen({ userName, splitId, program, exercise
   (exerciseCatalog || []).forEach(e => { catalogById[e.id] = e; });
 
   const prs = [];
+  const seenPr = new Set();
   Object.keys(program).forEach(dk => {
     const exercises = program[dk].exercises || [];
     exercises.forEach(ex => {
       const isCompound = ex.exType === "compound" && ex.trackingType === "reps";
-      if (!isCompound || !ex.exerciseId) return;
+      if (!isCompound || !ex.exerciseId || seenPr.has(ex.exerciseId)) return;
+      seenPr.add(ex.exerciseId);
       const log = catalogById[ex.exerciseId]?.log || [];
       let bestSet = null, best1RM = 0;
       log.forEach(entry => {
+        if (isForeignSub(entry, ex.name)) return; // someone else's numbers
         (entry.sets || []).forEach(set => {
-          if (!set.bw && set.weight && set.perf) {
+          if (!set.bw && set.weight && set.perf && parseRepCount(set.perf) > 0) {
             const rir = effortToRIR(set);
             const orm = calc1RM(set.weight, set.perf, rir != null ? rir : 1);
             if (orm && orm > best1RM) { best1RM = orm; bestSet = { ...set, date: entry.date }; }
@@ -30,9 +37,26 @@ export default function PerformanceScreen({ userName, splitId, program, exercise
       if (bestSet) prs.push({ name: ex.name, day: dk, bestSet, est1RM: best1RM });
     });
   });
+
+  // Personal history: every exercise you've ever logged (not just this
+  // split's compounds), with its trend — tap one for the full analysis.
+  const history = useMemo(() => (exerciseCatalog || [])
+    .filter(e => e.name && (e.log || []).length > 0)
+    .map(e => {
+      const a = analyzeExercise(e, { bodyweights, phases });
+      const last = a.sessions[a.sessions.length - 1];
+      return { ex: e, sessions: (e.log || []).length, lastDate: last?.date || null, status: a.status, rate: a.rate };
+    })
+    .sort((x, y) => x.ex.name.localeCompare(y.ex.name)), [exerciseCatalog, bodyweights, phases]);
+  const historyShown = history.filter(h => h.ex.name.toLowerCase().includes(historyQuery.trim().toLowerCase()));
   prs.sort((a, b) => b.est1RM - a.est1RM);
 
   const calcResult = calc1RM(calcWeight, calcReps, 1);
+
+  if (historyEx) return (
+    <AnalysisScreen ex={{ ...historyEx, exerciseId: historyEx.id }} log={historyEx.log || []}
+      bodyweights={bodyweights} phases={phases} onBack={() => setHistoryEx(null)} />
+  );
 
   return (
     <div style={{ fontFamily:"Barlow,sans-serif", display:"flex", flexDirection:"column", height:"100dvh", background:"#f5f5f5" }}>
@@ -45,7 +69,7 @@ export default function PerformanceScreen({ userName, splitId, program, exercise
       </div>
 
       <div style={{ display:"flex", gap:6, padding:"10px 14px", background:"#fff", borderBottom:"1px solid #e8e8e8", flexShrink:0 }}>
-        {[{k:"prs",l:"PR Board"},{k:"calc",l:"1RM Calculator"}].map(t => (
+        {[{k:"prs",l:"PR Board"},{k:"history",l:"My History"},{k:"calc",l:"1RM Calculator"}].map(t => (
           <button key={t.k} onClick={() => setTab(t.k)} style={{ padding:"6px 14px", background:tab===t.k?"#0a0a0a":"#f5f5f5", color:tab===t.k?"#fff":"#888", border:`1.5px solid ${tab===t.k?"#0a0a0a":"#e8e8e8"}`, borderRadius:8, fontSize:12, fontWeight:700, fontFamily:"inherit", cursor:"pointer" }}>{t.l}</button>
         ))}
       </div>
@@ -85,6 +109,43 @@ export default function PerformanceScreen({ userName, splitId, program, exercise
                     ))}
                   </div>
                 </div>
+              ))}
+            </>
+          )
+        )}
+
+        {tab === "history" && (
+          history.length === 0 ? (
+            <div style={{ textAlign:"center", padding:"60px 20px", color:"#bbb" }}>
+              <div style={{ fontSize:36, marginBottom:12 }}>📚</div>
+              <div style={{ fontSize:15, fontWeight:700, color:"#888", marginBottom:8 }}>No history yet</div>
+              <div style={{ fontSize:13 }}>Log a workout and every exercise you do will show up here with its trend.</div>
+            </div>
+          ) : (
+            <>
+              <input value={historyQuery} onChange={e => setHistoryQuery(e.target.value)} placeholder="Search your exercises..."
+                autoCorrect="off" style={{ ...inp, fontSize:14, padding:"10px 12px", marginBottom:12, background:"#fff" }} />
+              <div style={{ fontSize:10, color:"#bbb", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:12 }}>
+                {historyShown.length} exercise{historyShown.length === 1 ? "" : "s"} · tap for chart, trend & targets
+              </div>
+              {historyShown.length === 0 && (
+                <div style={{ textAlign:"center", color:"#bbb", padding:"30px 20px", fontSize:13 }}>No exercises match "{historyQuery}".</div>
+              )}
+              {historyShown.map(h => (
+                <button key={h.ex.id} onClick={() => setHistoryEx(h.ex)} style={{ display:"block", width:"100%", textAlign:"left", background:"#fff", border:"1.5px solid #e8e8e8", borderRadius:14, padding:"13px 16px", marginBottom:8, cursor:"pointer", fontFamily:"inherit" }}>
+                  <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:8 }}>
+                    <span style={{ fontSize:14, fontWeight:800, color:"#0a0a0a" }}>{h.ex.name}</span>
+                    {h.status && (
+                      <span style={{ fontSize:10, fontWeight:800, padding:"3px 8px", borderRadius:6, color:STATUS_COLORS[h.status.dir].color, background:STATUS_COLORS[h.status.dir].bg, whiteSpace:"nowrap" }}>{statusText(h.status)}</span>
+                    )}
+                  </div>
+                  <div style={{ fontSize:11, color:"#999", marginTop:3 }}>
+                    {h.sessions} session{h.sessions === 1 ? "" : "s"}{h.lastDate ? ` · last ${fmtDate(h.lastDate) || h.lastDate}` : ""}
+                    {h.rate
+                      ? ` · trend ${h.rate.pctPerWeek >= 0 ? "+" : ""}${(h.rate.pctPerWeek * 100).toFixed(1)}%/wk`
+                      : " · trend after 3 sessions in 6 weeks"}
+                  </div>
+                </button>
               ))}
             </>
           )

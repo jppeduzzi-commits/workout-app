@@ -1,13 +1,16 @@
 import { useState } from "react";
 import { inp } from "../constants";
+import { nameProblem } from "../db";
 
 export default function OnboardScreen({ onSave }) {
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
 
   const handleSave = async () => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
+    const trimmed = name.trim().replace(/\s+/g, " ");
+    const problem = nameProblem(trimmed);
+    if (problem) { setError(problem); return; }
     setSaving(true);
     await onSave(trimmed);
   };
@@ -19,10 +22,11 @@ export default function OnboardScreen({ onSave }) {
         <div style={{ marginBottom:40 }}>
           <div style={{ fontSize:48, fontWeight:900, color:"#0a0a0a", letterSpacing:"-0.04em", lineHeight:1 }}>STACK</div>
         </div>
-        <div style={{ fontSize:13, color:"#888", fontWeight:600, marginBottom:20 }}>What's your name?</div>
+        <div style={{ fontSize:13, color:"#888", fontWeight:600, marginBottom:6 }}>What's your name?</div>
+        <div style={{ fontSize:12, color:"#bbb", marginBottom:20, lineHeight:1.5 }}>This is your Stack name — use the same one on every device to get your workouts back. Spaces are fine.</div>
         <input
           value={name}
-          onChange={e => setName(e.target.value)}
+          onChange={e => { setName(e.target.value); setError(null); }}
           onKeyDown={e => e.key === "Enter" && handleSave()}
           placeholder="Your name"
           autoFocus
@@ -31,6 +35,7 @@ export default function OnboardScreen({ onSave }) {
           spellCheck={false}
           style={{ ...inp, fontSize:16, padding:"12px 14px", marginBottom:12 }}
         />
+        {error && <div style={{ fontSize:12, color:"#b91c1c", fontWeight:700, marginBottom:12 }}>{error}</div>}
         <button
           onClick={handleSave}
           disabled={!name.trim() || saving}

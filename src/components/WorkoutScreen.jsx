@@ -8,6 +8,7 @@ import { fbLoadSessions, fbSaveSessions, fbLoadDraft, fbSaveDraft, fbClearDraft,
 import ExerciseLogRow from "./ExerciseLogRow";
 import AnalysisScreen from "./AnalysisScreen";
 import AddModal from "./AddModal";
+import RestTimer from "./RestTimer";
 
 // History newest first. Several sessions can share a date (logged twice in a
 // day): the one logged later — later in the log — counts as newer.
@@ -37,6 +38,15 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+  const [draftError, setDraftError] = useState(false);
+  // Today's in-progress draft, stashed while editing the last session so
+  // cancel/save restores it instead of silently dropping it.
+  const stashedDraft = useRef(null);
+  // Set when the session doc saved but the per-exercise history appends
+  // didn't — a retry then only redoes the appends (idempotent), never
+  // logs the session twice.
+  const pendingAppend = useRef(null);
   const [saved, setSaved] = useState(false);
   const [autoSaved, setAutoSaved] = useState(false);
   const [autoLoggedMsg, setAutoLoggedMsg] = useState("");
@@ -71,7 +81,9 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
 
   useEffect(() => {
     if (!userName || !splitId) return;
-    setLoading(true); setLoadError(false); setCurrent({}); setExtraExercises([]); setOrder(null); setEditingSession(false);
+    let cancelled = false;
+    clearTimeout(autoSaveTimer.current);
+    setLoading(true); setLoadError(false); setSaveError(null); setCurrent({}); setExtraExercises([]); setOrder(null); setEditingSession(false);
     // Catalog-backed "last time" data (prevEntry below) is otherwise only
     // fetched once when the app first boots, so a device that keeps the app
     // alive in the background for days (common on Android) can show stale
@@ -82,7 +94,8 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     Promise.all([
       fbLoadSessions(userName, splitId, activeDay),
       fbLoadDraft(userName, splitId, activeDay),
-    ]).then(([s, { draft, savedAt }]) => {
+    ]).then(async ([s, { draft, savedAt }]) => {
+      if (cancelled) return; // day switched while loading — stale data must not land
       setSessions(s);
       // Drafts were historically just a flat entries map; `.entries` is only
       // present on drafts saved by the mid-session "add exercise" feature.
@@ -90,14 +103,18 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       const draftExtras  = draft?.extraExercises || [];
       const hasMeaningfulData = Object.values(draftEntries).some(e => e?.sets?.some(s => s.weight || s.perf || s.reps || s.laps || s.bw || s.weight2 || s.perf2 || s.bw2));
       const thresholdMs = AUTO_LOG_HOURS * 3600000;
-      const shouldAutoLog = autoLog !== false && savedAt && hasMeaningfulData && (Date.now() - savedAt) > thresholdMs;
+      // A draft identical to an already-logged session means logging landed
+      // but clearing the draft didn't — never log it a second time.
+      const alreadyLogged = hasMeaningfulData && s.some(sess => JSON.stringify(sess.entries || {}) === JSON.stringify(draftEntries));
+      if (alreadyLogged) {
+        fbClearDraft(userName, splitId, activeDay).catch(() => {});
+        try { localStorage.removeItem(`stack_draft_${userName}_${splitId}_${activeDay}`); } catch {}
+      }
+      const shouldAutoLog = !alreadyLogged && autoLog !== false && savedAt && hasMeaningfulData && (Date.now() - savedAt) > thresholdMs;
       if (shouldAutoLog) {
         const d = new Date(savedAt);
         const dateStr = `${d.getMonth()+1}/${d.getDate()}/${String(d.getFullYear()).slice(2)}`;
         const nextSessions = [...s, { date: dateStr, entries: draftEntries, extraExercises: draftExtras }];
-        fbSaveSessions(userName, splitId, activeDay, nextSessions);
-        fbClearDraft(userName, splitId, activeDay);
-        try { localStorage.removeItem(`stack_draft_${userName}_${splitId}_${activeDay}`); } catch {}
         // Mirror into each exercise's history, same as "Log session" does —
         // auto-logged sessions used to be left out of "last time" and progress.
         // Auto-logged workouts have no workout rating.
@@ -108,19 +125,43 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
           return (ia < 0 ? Infinity : ia) - (ib < 0 ? Infinity : ib);
         }) : autoList;
         const autoCtx = workoutContext(doneOrder, draftEntries);
-        autoList.forEach((ex, index) => {
-          const entry = draftEntries[ex.id];
-          if (!entry?.sets?.some(st => st.weight || st.perf || st.weight2 || st.perf2 || st.bw || st.bw2)) return;
-          const targetId = entry.subExerciseId || ex.exerciseId;
-          if (!targetId) return;
-          fbAppendExerciseLog(userName, targetId, { date: dateStr, splitId, dayKey: activeDay, exerciseIndex: index, ...(autoCtx[ex.id] || {}), sets: entry.sets, note: entry.note || null, ...ratingFields(entry, null), isSub: entry.isSub || false, subName: entry.subName || null, repCounter: entry.repCounter || false, repGoal: entry.repCounter ? (entry.repGoal || null) : null, repTotal: entry.repCounter ? sumReps(entry.sets) : null });
-        });
-        postToCommunity(doneOrder, draftEntries, dateStr, null);
-        setSessions(nextSessions);
-        const hoursAgo = Math.round((Date.now() - savedAt) / 3600000);
-        setAutoLoggedMsg(`✓ Auto-logged ${activeDay} from ${hoursAgo}h ago`);
-        setTimeout(() => setAutoLoggedMsg(""), 5000);
-      } else if (hasMeaningfulData) {
+        try {
+          // Draft is cleared only after the session AND its history appends
+          // land — clearing first (the old order) lost the workout entirely
+          // when a write failed.
+          const appends = [];
+          autoList.forEach((ex, index) => {
+            const entry = draftEntries[ex.id];
+            if (!entry?.sets?.some(st => st.weight || st.perf || st.weight2 || st.perf2 || st.bw || st.bw2)) return;
+            const targetId = entry.subExerciseId || ex.exerciseId;
+            if (!targetId) return;
+            const logEntry = { date: dateStr, splitId, dayKey: activeDay, exerciseIndex: index, ...(autoCtx[ex.id] || {}), sets: entry.sets, note: entry.note || null, ...ratingFields(entry, null), isSub: entry.isSub || false, subName: entry.subName || null, repCounter: entry.repCounter || false, repGoal: entry.repCounter ? (entry.repGoal || null) : null, repTotal: entry.repCounter ? sumReps(entry.sets) : null };
+            appends.push(() => fbAppendExerciseLog(userName, targetId, logEntry));
+          });
+          await fbSaveSessions(userName, splitId, activeDay, nextSessions);
+          // From here a failure must not re-log the session: pendingAppend
+          // lets LOG SESSION finish only the history appends.
+          pendingAppend.current = { appends, next: nextSessions, date: dateStr, entries: draftEntries, ordered: doneOrder, rating: null, dayKey: activeDay, splitId };
+          await Promise.all(appends.map(fn => fn()));
+          pendingAppend.current = null;
+          await fbClearDraft(userName, splitId, activeDay).catch(() => {});
+          try { localStorage.removeItem(`stack_draft_${userName}_${splitId}_${activeDay}`); } catch {}
+          if (cancelled) return;
+          postToCommunity(doneOrder, draftEntries, dateStr, null);
+          setSessions(nextSessions);
+          const hoursAgo = Math.round((Date.now() - savedAt) / 3600000);
+          setAutoLoggedMsg(`✓ Auto-logged ${activeDay} from ${hoursAgo}h ago`);
+          setTimeout(() => setAutoLoggedMsg(""), 5000);
+        } catch (e) {
+          // Keep the draft in front of the user to log by hand rather than
+          // dropping it; sessions state is untouched.
+          console.error("auto-log:", e);
+          if (cancelled) return;
+          setCurrent(draftEntries);
+          setExtraExercises(draftExtras);
+          setSaveError("Couldn't auto-log that older draft — it's restored below so you can log it yourself. Nothing was lost.");
+        }
+      } else if (hasMeaningfulData && !alreadyLogged) {
         setCurrent(draftEntries);
         setExtraExercises(draftExtras);
       } else {
@@ -140,28 +181,38 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       if (!shouldAutoLog && draft?.order && (hasMeaningfulData || (savedAt && Date.now() - savedAt < thresholdMs))) setOrder(draft.order);
       setLoading(false);
     }).catch(e => {
+      if (cancelled) return;
       console.error("WorkoutScreen load:", e);
       setLoading(false);
       setLoadError(true);
     });
+    return () => { cancelled = true; clearTimeout(autoSaveTimer.current); };
   }, [userName, splitId, activeDay, loadAttempt]);
 
+  const currentRef = useRef({});
+  useEffect(() => { currentRef.current = current; }, [current]);
   const handleChange = useCallback((exId, val) => {
-    setCurrent(c => {
-      const next = { ...c, [exId]: val };
-      // Don't autosave into the "today" draft while editing a past session —
-      // abandoning the edit shouldn't leave stray data that later auto-logs.
-      if (!editingSession) {
-        saveLocalDraft(next, extraExercises, order);
-        clearTimeout(autoSaveTimer.current);
-        autoSaveTimer.current = setTimeout(async () => {
+    const next = { ...currentRef.current, [exId]: val };
+    currentRef.current = next;
+    setCurrent(next);
+    // Don't autosave into the "today" draft while editing a past session —
+    // abandoning the edit shouldn't leave stray data that later auto-logs.
+    if (!editingSession) {
+      saveLocalDraft(next, extraExercises, order);
+      clearTimeout(autoSaveTimer.current);
+      autoSaveTimer.current = setTimeout(async () => {
+        try {
           await fbSaveDraft(userName, splitId, activeDay, { entries: next, extraExercises, order });
+          setDraftError(false);
           setAutoSaved(true);
           setTimeout(() => setAutoSaved(false), 1500);
-        }, 800);
-      }
-      return next;
-    });
+        } catch (e) {
+          // The on-device mirror still has it; say so instead of "saved".
+          console.error("draft save:", e);
+          setDraftError(true);
+        }
+      }, 800);
+    }
     setSaved(false);
   }, [userName, splitId, activeDay, editingSession, extraExercises, order]);
 
@@ -176,14 +227,20 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     if (!pendingNewExercise) return;
     const next = [...extraExercises, pendingNewExercise];
     setExtraExercises(next);
-    if (!editingSession) fbSaveDraft(userName, splitId, activeDay, { entries: current, extraExercises: next, order });
+    if (!editingSession) fbSaveDraft(userName, splitId, activeDay, { entries: current, extraExercises: next, order }).catch(() => setDraftError(true));
     setPendingNewExercise(null);
   };
 
   const confirmAddPermanent = async () => {
     if (!pendingNewExercise) return;
-    await onAddExerciseToDay?.(activeDay, pendingNewExercise);
-    setPendingNewExercise(null);
+    try {
+      await onAddExerciseToDay?.(activeDay, pendingNewExercise);
+      setPendingNewExercise(null);
+    } catch (e) {
+      console.error("add permanent:", e);
+      setSaveError("Couldn't add that exercise to the program — check your connection and try again.");
+      setPendingNewExercise(null);
+    }
   };
 
   const handleRemoveExtra = (exId) => {
@@ -191,7 +248,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     setExtraExercises(next);
     const nextCurrent = { ...current }; delete nextCurrent[exId];
     setCurrent(nextCurrent);
-    if (!editingSession) fbSaveDraft(userName, splitId, activeDay, { entries: nextCurrent, extraExercises: next, order });
+    if (!editingSession) fbSaveDraft(userName, splitId, activeDay, { entries: nextCurrent, extraExercises: next, order }).catch(() => setDraftError(true));
   };
 
   // Drag to reorder: hold a card's ⠿ handle and move it. On release the new
@@ -240,7 +297,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
 
   const keepMoveForSession = () => {
     if (!pendingMove) return;
-    if (!editingSession) fbSaveDraft(userName, splitId, activeDay, { entries: current, extraExercises, order: pendingMove.ids });
+    if (!editingSession) fbSaveDraft(userName, splitId, activeDay, { entries: current, extraExercises, order: pendingMove.ids }).catch(() => setDraftError(true));
     setPendingMove(null);
   };
   // Saves the new order of the program's own exercises to the split; ones
@@ -249,8 +306,8 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     if (!pendingMove) return;
     const ids = pendingMove.ids;
     setPendingMove(null);
-    if (!editingSession) fbSaveDraft(userName, splitId, activeDay, { entries: current, extraExercises, order: ids });
-    await onReorderDay?.(activeDay, ids);
+    if (!editingSession) fbSaveDraft(userName, splitId, activeDay, { entries: current, extraExercises, order: ids }).catch(() => setDraftError(true));
+    await onReorderDay?.(activeDay, ids).catch(e => { console.error(e); setSaveError("That order didn't save to the program — it's kept for this session."); });
   };
   const undoMove = () => {
     if (!pendingMove) return;
@@ -375,7 +432,8 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
 
   const makeSubPermanent = async (ex, subId, subName) => {
     if (!subId || !onReplaceExercise) return;
-    await onReplaceExercise(activeDay, ex.id, { exerciseId: subId, name: subName });
+    try { await onReplaceExercise(activeDay, ex.id, { exerciseId: subId, name: subName }); }
+    catch (e) { console.error(e); setSaveError("Couldn't make that swap permanent — check your connection and try again."); return; }
     // Today's entry is no longer a substitution — it's the exercise itself.
     const entry = current[ex.id];
     if (entry?.isSub) handleChange(ex.id, { ...entry, isSub: false, subName: "", subExerciseId: null });
@@ -404,42 +462,65 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
     return { group, recent, others };
   };
 
+  const entryHasData = entry => !!entry?.sets?.some(st => st.weight || st.perf || st.weight2 || st.perf2 || st.bw || st.bw2);
+  const hasLoggedData = Object.values(current).some(entryHasData);
+
   const handleSave = async (rating = null) => {
     setConfirmLog(false); setRateStep(false);
-    setSaving(true);
-    const date = TODAY();
-    const next = [...sessions, { date, entries: current, extraExercises, ...(rating ? { rating } : {}) }];
-    await fbSaveSessions(userName, splitId, activeDay, next);
-    await fbClearDraft(userName, splitId, activeDay);
-    clearLocalDraft();
-
-    // Mirror each logged exercise into the global catalog log, keyed by
-    // resolved identity — substitutions redirect to their own exerciseId.
-    // Includes anything added mid-session, not just the program's own list.
-    const ctx = workoutContext(orderedExercises, current);
-    const appends = [];
-    allExercises.forEach((ex, index) => {
-      const entry = current[ex.id];
-      if (!entry) return;
-      const hasData = entry.sets?.some(s => s.weight || s.perf || s.weight2 || s.perf2 || s.bw || s.bw2);
-      if (!hasData) return;
-      const targetId = entry.subExerciseId || ex.exerciseId;
-      if (!targetId) return;
-      const logEntry = { date, splitId, dayKey: activeDay, exerciseIndex: index, ...(ctx[ex.id] || {}), sets: entry.sets, note: entry.note || null, ...ratingFields(entry, rating), isSub: entry.isSub || false, subName: entry.subName || null, repCounter: entry.repCounter || false, repGoal: entry.repCounter ? (entry.repGoal || null) : null, repTotal: entry.repCounter ? sumReps(entry.sets) : null };
-      appends.push(fbAppendExerciseLog(userName, targetId, logEntry));
-      // Tally this as a real-world "frequent sub" for the original exercise,
-      // so next time it's suggested in the substitution dropdown.
-      if (entry.isSub && entry.subExerciseId && ex.exerciseId && entry.subExerciseId !== ex.exerciseId) {
-        fbRecordSubUsage(userName, ex.exerciseId, entry.subExerciseId);
+    if (loading || loadError || !curDay) return; // never log over unloaded history
+    if (pendingAppend.current && (pendingAppend.current.dayKey !== activeDay || pendingAppend.current.splitId !== splitId)) {
+      // Leftover from another day — finishing it here would write that
+      // day's sessions over this one. Its draft is still saved there.
+      pendingAppend.current = null;
+    }
+    if (!hasLoggedData && !pendingAppend.current) {
+      setSaveError("Nothing logged yet — enter at least one set before logging the session.");
+      return;
+    }
+    setSaving(true); setSaveError(null);
+    clearTimeout(autoSaveTimer.current); // a pending autosave must not resurrect the draft after logging
+    try {
+      if (!pendingAppend.current) {
+        const date = TODAY();
+        const next = [...sessions, { date, entries: current, extraExercises, ...(rating ? { rating } : {}) }];
+        await fbSaveSessions(userName, splitId, activeDay, next);
+        // Mirror each logged exercise into the global catalog log, keyed by
+        // resolved identity — substitutions redirect to their own exerciseId.
+        const ctx = workoutContext(orderedExercises, current);
+        const appends = [];
+        allExercises.forEach((ex, index) => {
+          const entry = current[ex.id];
+          if (!entryHasData(entry)) return;
+          const targetId = entry.subExerciseId || ex.exerciseId;
+          if (!targetId) return;
+          const logEntry = { date, splitId, dayKey: activeDay, exerciseIndex: index, ...(ctx[ex.id] || {}), sets: entry.sets, note: entry.note || null, ...ratingFields(entry, rating), isSub: entry.isSub || false, subName: entry.subName || null, repCounter: entry.repCounter || false, repGoal: entry.repCounter ? (entry.repGoal || null) : null, repTotal: entry.repCounter ? sumReps(entry.sets) : null };
+          appends.push(() => fbAppendExerciseLog(userName, targetId, logEntry));
+          if (entry.isSub && entry.subExerciseId && ex.exerciseId && entry.subExerciseId !== ex.exerciseId) {
+            appends.push(() => fbRecordSubUsage(userName, ex.exerciseId, entry.subExerciseId).catch(() => {}));
+          }
+        });
+        pendingAppend.current = { appends, next, date, entries: current, ordered: orderedExercises, rating, dayKey: activeDay, splitId };
       }
-    });
-
-    // Reload history once it's saved, so "last time" shows this session now.
-    Promise.all(appends).then(() => onRefreshCatalog?.());
-    postToCommunity(orderedExercises, current, date, rating);
-    setSessions(next); setCurrent({}); setExtraExercises([]); setOrder(null);
-    setSaving(false); setSaved(true);
-    setTimeout(() => setSaved(false), 2500);
+      await Promise.all(pendingAppend.current.appends.map(fn => fn()));
+      const done = pendingAppend.current;
+      pendingAppend.current = null;
+      await fbClearDraft(userName, splitId, activeDay).catch(() => {});
+      clearLocalDraft();
+      postToCommunity(done.ordered, done.entries, done.date, done.rating);
+      onRefreshCatalog?.();
+      setSessions(done.next); setCurrent({}); currentRef.current = {}; setExtraExercises([]); setOrder(null);
+      setSaving(false); setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    } catch (e) {
+      // Keep everything on screen and in the draft. If the session doc
+      // landed but history appends didn't, pendingAppend makes the retry
+      // finish only that part.
+      console.error("log session:", e);
+      setSaving(false);
+      setSaveError(pendingAppend.current
+        ? "The session saved, but exercise history didn't finish updating. Tap LOG SESSION again to finish — it won't log twice."
+        : "Couldn't save — check your connection and tap LOG SESSION again. Your entries are still here and in your draft.");
+    }
   };
 
   // Reopens only the most recently logged session for this day — pre-filled
@@ -447,20 +528,33 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
   // without starting a fresh session.
   const handleEditLastSession = () => {
     if (!lastSession) return;
-    setCurrent(copy(lastSession.entries || {}));
+    clearTimeout(autoSaveTimer.current);
+    stashedDraft.current = { current, extraExercises, order };
+    const entries = copy(lastSession.entries || {});
+    setCurrent(entries); currentRef.current = entries;
     setExtraExercises(copy(lastSession.extraExercises || []));
     setEditingSession(true);
   };
 
+  const restoreStashedDraft = () => {
+    const stash = stashedDraft.current;
+    stashedDraft.current = null;
+    setCurrent(stash?.current || {}); currentRef.current = stash?.current || {};
+    setExtraExercises(stash?.extraExercises || []);
+    setOrder(stash?.order ?? null);
+  };
+
   const handleCancelEdit = () => {
-    setCurrent({});
-    setExtraExercises([]);
+    restoreStashedDraft();
     setEditingSession(false);
   };
 
   const handleSaveEditedSession = async (rating = null) => {
     setConfirmLog(false); setRateStep(false);
-    setSaving(true);
+    if (loading || loadError) return;
+    setSaving(true); setSaveError(null);
+    clearTimeout(autoSaveTimer.current);
+    try {
     const lastIdx = sessions.length - 1;
     const oldSession = sessions[lastIdx];
     const nextSessions = sessions.map((sess, idx) => idx === lastIdx
@@ -493,7 +587,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       // Only tally when the sub actually changed from what was there before —
       // re-saving the same edit repeatedly shouldn't keep inflating the count.
       if (newEntry?.isSub && newEntry.subExerciseId && ex.exerciseId && newEntry.subExerciseId !== ex.exerciseId && newEntry.subExerciseId !== oldEntry?.subExerciseId) {
-        fbRecordSubUsage(userName, ex.exerciseId, newEntry.subExerciseId);
+        fbRecordSubUsage(userName, ex.exerciseId, newEntry.subExerciseId).catch(() => {});
       }
     });
 
@@ -516,9 +610,16 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       if (onCorrectExerciseLog) await onCorrectExerciseLog(exId, nextLog);
     }
 
-    setSessions(nextSessions); setCurrent({}); setEditingSession(false);
+    setSessions(nextSessions);
+    restoreStashedDraft();
+    setEditingSession(false);
     setSaving(false); setSaved(true);
     setTimeout(() => setSaved(false), 2500);
+    } catch (e) {
+      console.error("save edited session:", e);
+      setSaving(false);
+      setSaveError("Couldn't save those changes — check your connection and try again. You're still editing, nothing was lost.");
+    }
   };
 
   if (analysisEx) return <AnalysisScreen ex={analysisEx} log={annotatedById[analysisEx.exerciseId]?.log || []} bodyweights={bodyweights} phases={phases} onBack={() => setAnalysisEx(null)} />;
@@ -533,7 +634,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
           </div>
         </div>
         {/* In the header, not the list, so it never shifts the field being typed in */}
-        <div style={{ fontSize:10, color:"#16a34a", visibility:autoSaved?"visible":"hidden" }}>● Draft saved</div>
+        <div style={{ fontSize:10, color:draftError ? "#b45309" : "#16a34a", visibility:(autoSaved || draftError)?"visible":"hidden" }}>{draftError ? "● Draft on this device only" : "● Draft saved"}</div>
       </div>
 
       <div style={{ display:"flex", gap:6, padding:"9px 14px", overflowX:"auto", borderBottom:"1px solid #e8e8e8", background:"#fff", flexShrink:0 }}>
@@ -566,6 +667,7 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
             <div style={{ fontSize:11, color:"#bbb" }}>Today: <span style={{ color:"#888", fontWeight:600 }}>{TODAYFMT()}</span></div>
           </div>
           {autoLoggedMsg && <div style={{ fontSize:11, color:"#16a34a", fontWeight:700, marginTop:6, padding:"6px 10px", background:"#f0fdf4", border:"1px solid #bbf7d0", borderRadius:8 }}>{autoLoggedMsg}</div>}
+          {saveError && <div onClick={() => setSaveError(null)} style={{ fontSize:11, color:"#b91c1c", fontWeight:700, marginTop:6, padding:"8px 10px", background:"#fef2f2", border:"1px solid #fecaca", borderRadius:8, cursor:"pointer", lineHeight:1.45 }}>{saveError}</div>}
           {lastSession && !editingSession && !loading && (
             <button onClick={handleEditLastSession} style={{ display:"block", background:"none", border:"none", color:"#2563eb", fontSize:11, fontWeight:700, cursor:"pointer", padding:0, marginTop:8 }}>
               ✏️ Edit last logged session
@@ -639,8 +741,9 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
       </div>
 
       <div style={{ padding:"12px 14px 16px", background:"#fff", borderTop:"1px solid #e8e8e8", flexShrink:0 }}>
-        <button onClick={() => setConfirmLog(true)} disabled={saving} style={{ width:"100%", padding:14, background:saved?"#16a34a":"#0a0a0a", color:"#fff", border:"none", borderRadius:12, fontSize:13, fontWeight:800, fontFamily:"inherit", cursor:saving?"wait":"pointer", letterSpacing:"0.06em" }}>
-          {saving ? "SAVING..." : saved ? "✓ SESSION SAVED" : editingSession ? "SAVE CHANGES" : "LOG SESSION"}
+        <RestTimer />
+        <button onClick={() => setConfirmLog(true)} disabled={saving || loading || loadError || !curDay} style={{ width:"100%", padding:14, background:saved?"#16a34a":(loading||loadError||!curDay)?"#d1d5db":"#0a0a0a", color:"#fff", border:"none", borderRadius:12, fontSize:13, fontWeight:800, fontFamily:"inherit", cursor:saving?"wait":(loading||loadError||!curDay)?"not-allowed":"pointer", letterSpacing:"0.06em" }}>
+          {saving ? "SAVING..." : saved ? "✓ SESSION SAVED" : loading ? "LOADING..." : editingSession ? "SAVE CHANGES" : "LOG SESSION"}
         </button>
       </div>
 
@@ -678,7 +781,10 @@ export default function WorkoutScreen({ userName, splitId, program, days, onBack
                 : <>This finalizes today's numbers for <strong>{curDay?.label}</strong> and clears your in-progress draft. Once logged, it becomes read-only history.</>
               }
             </div>
-            <button onClick={() => setRateStep(true)} style={{ width:"100%", padding:13, background:"#0a0a0a", color:"#fff", border:"none", borderRadius:12, fontFamily:"inherit", fontSize:14, fontWeight:800, cursor:"pointer", marginBottom:10 }}>
+            {!editingSession && !hasLoggedData && !pendingAppend.current && (
+              <div style={{ fontSize:12, color:"#b45309", fontWeight:700, marginBottom:12 }}>Nothing's entered yet — log at least one set first.</div>
+            )}
+            <button onClick={() => setRateStep(true)} disabled={!editingSession && !hasLoggedData && !pendingAppend.current} style={{ width:"100%", padding:13, background:(!editingSession && !hasLoggedData && !pendingAppend.current)?"#d1d5db":"#0a0a0a", color:"#fff", border:"none", borderRadius:12, fontFamily:"inherit", fontSize:14, fontWeight:800, cursor:"pointer", marginBottom:10 }}>
               {editingSession ? "Save changes" : "Log session"}
             </button>
             <button onClick={() => setConfirmLog(false)} style={{ width:"100%", padding:13, background:"none", border:"1.5px solid #e8e8e8", borderRadius:12, fontFamily:"inherit", fontSize:14, fontWeight:700, color:"#888", cursor:"pointer" }}>

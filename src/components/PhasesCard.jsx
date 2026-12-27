@@ -44,7 +44,8 @@ export default function PhasesCard({ on, phases = [], onToggle, onSavePhases, ex
   };
 
   const start = () => {
-    const weeks = parseFloat(draft.weeks);
+    const weeksRaw = parseFloat(draft.weeks);
+    const weeks = Number.isFinite(weeksRaw) ? Math.min(52, Math.max(1, Math.round(weeksRaw))) : NaN;
     const entry = { phase: draft.phase, start: TODAY(),
       ...(weeks > 0 ? { weeks } : draft.phase === "deload" ? { weeks: DELOAD_DEFAULT_WEEKS } : {}),
       ...(draft.phase === "deload" ? { pct: Math.min(95, Math.max(30, parseFloat(draft.pct) || DELOAD_DEFAULT_PCT)) } : {}) };

@@ -76,15 +76,18 @@ export const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 export const TODAY = () => { const d = new Date(); return `${d.getMonth()+1}/${d.getDate()}/${String(d.getFullYear()).slice(2)}`; };
 export const TODAYFMT = () => { const d = new Date(); return `${DAYS[d.getDay()]} ${d.getMonth()+1}/${d.getDate()}/${String(d.getFullYear()).slice(2)}`; };
 export const parseDateStr = str => {
-  if (!str) return null;
-  const [m,d,y] = str.split("/");
-  return new Date(2000+parseInt(y), parseInt(m)-1, parseInt(d));
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(String(str || "").trim());
+  if (!m) return null;
+  const year = m[3].length === 2 ? 2000 + parseInt(m[3], 10) : parseInt(m[3], 10);
+  const dt = new Date(year, parseInt(m[1], 10) - 1, parseInt(m[2], 10));
+  // Reject rollovers like 13/40/26 instead of silently reading a different day.
+  if (dt.getMonth() !== parseInt(m[1], 10) - 1 || dt.getDate() !== parseInt(m[2], 10)) return null;
+  return dt;
 };
 export const fmtDate = str => {
   const dt = parseDateStr(str);
   if (!dt) return null;
-  const [m,d,y] = str.split("/");
-  return `${DAYS[dt.getDay()]} ${m}/${d}/${y}`;
+  return `${DAYS[dt.getDay()]} ${dt.getMonth()+1}/${dt.getDate()}/${String(dt.getFullYear()).slice(2)}`;
 };
 export const copy = x => JSON.parse(JSON.stringify(x));
 export const uid = () => `ex_${Date.now()}_${Math.random().toString(36).slice(2,5)}`;
